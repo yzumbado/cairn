@@ -1,0 +1,12 @@
+[package]
+name = "cairn-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_yaml = { workspace = true }
+anyhow = { workspace = true }
+cairn-core = { workspace = true }

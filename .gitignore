@@ -1,1 +1,5 @@
-.private/
+/target
+**/*.rs.bk
+.DS_Store
+.cairn-test/
+*.swp

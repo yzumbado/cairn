@@ -1,0 +1,30 @@
+[workspace]
+members = ["crates/cairn-core", "crates/cairn-cli", "crates/cairn-adapters"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Yoel Zumbado", "Claude Opus 4.7"]
+
+[workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+serde_json = "1"
+anyhow = "1"
+thiserror = "2"
+petgraph = "0.6"
+sha2 = "0.10"
+miette = { version = "7", features = ["fancy"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+tokio = { version = "1", features = ["full"] }
+tempfile = "3"
+assert_cmd = "2"
+predicates = "3"
+proptest = "1"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "5"
+cairn-core = { path = "crates/cairn-core" }

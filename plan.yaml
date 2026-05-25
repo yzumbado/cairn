@@ -150,13 +150,17 @@ goals:
         title:       "Create the Cargo workspace"
         instructions: |
           Create Cargo.toml at workspace root with [workspace] members:
-          crates/goal-core, crates/goal-cli, crates/goal-adapters.
+          crates/cairn-core, crates/cairn-cli, crates/cairn-adapters.
           Add [workspace.package]: version="0.1.0", edition="2021",
           license="Apache-2.0", authors=["Yoel Zumbado", "Claude Opus 4.7"].
-          Create crates/{goal-core,goal-cli,goal-adapters}/Cargo.toml.
-          goal-cli binary name: cairn. Each crate inherits workspace settings.
-          Stubs: goal-core/src/lib.rs, goal-cli/src/main.rs (prints "cairn v0.1.0"),
-          goal-adapters/src/lib.rs. See REF-GENESIS#task-1.2 for exact file content.
+          Create crates/{cairn-core,cairn-cli,cairn-adapters}/Cargo.toml.
+          cairn-cli binary name: cairn. Each crate inherits workspace settings.
+          Stubs: cairn-core/src/lib.rs, cairn-cli/src/main.rs (prints "cairn v0.1.0"),
+          cairn-adapters/src/lib.rs. See REF-GENESIS#task-1.2 for exact file content.
+        execution_note: |
+          RENAMED: crate prefix changed from goal-* to cairn-* per human direction.
+          goal-core → cairn-core, goal-cli → cairn-cli, goal-adapters → cairn-adapters.
+          Binary name remains "cairn". Applied 2026-05-25.
         verification:
           type:          command
           command:       "cargo build --workspace && cargo run --bin cairn"
@@ -180,6 +184,11 @@ goals:
             goal-core (path dep).
           goal-adapters: serde, serde_yaml, anyhow, goal-core (path dep).
           See REF-GENESIS#task-1.3 for exact version pins.
+        execution_note: |
+          DEVIATION: tokio "optional = true" removed from [workspace.dependencies].
+          Cargo does not allow optional at workspace level — optional is a per-crate
+          concept. tokio declared without optional; crates that need it optionally
+          would set optional = true in their own Cargo.toml. Applied 2026-05-25.
         verification:
           type:          command
           command:       "cargo build --workspace"
@@ -220,6 +229,11 @@ goals:
               Use #[serde(rename_all = "snake_case")] at struct level.
           Use YAML frontmatter + markdown body format (same as
           tpm-practices-001.md). kb_id: rust-conventions-001.
+        execution_note: |
+          DEVIATION: rustfmt.toml imports_granularity="Crate" and
+          group_imports="StdExternalCrate" removed — both are unstable features
+          requiring nightly. Stable rustfmt 1.9.0 does not support them.
+          Retained: edition="2021", max_width=100. Applied 2026-05-25.
         verification:
           type:          command
           command:       "cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && ls LICENSE"
@@ -237,6 +251,12 @@ goals:
             goal-cli/tests/smoke.rs: use assert_cmd::Command; #[test] fn cairn_runs()
               { Command::cargo_bin("cairn").unwrap().assert().success(); }
           See REF-GENESIS#task-1.5 for exact file content.
+        execution_note: |
+          DEVIATION: assert!(true) in cairn-adapters replaced with
+          assert_eq!(1+1, 2). Clippy's assertions_on_constants lint (enabled
+          by -D warnings in T-1.4 verification) rejects constant assertions.
+          The plan's T-1.4 and T-1.5 instructions contradicted each other.
+          Applied 2026-05-25.
         verification:
           type:          command
           command:       "cargo test --workspace"

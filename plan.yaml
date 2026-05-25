@@ -1553,12 +1553,18 @@ goals:
             Where to find personas: personas/
             Where to find the KB: .cairn/kb/
           Goal 10 extends this with full adapter-specific detail.
+          README.md cleanup: once CAIRN.md exists, remove the "How to begin
+          execution" section from README.md (Steps 1-4 and the step-by-step
+          agent handoff content). That section is planning-phase-only — it
+          is replaced by CAIRN.md as the agent-facing guide. Keep: project
+          description, file inventory, agent compatibility, license.
+          Goal 12 replaces README.md entirely with the permanent project README.
         verification:
           type:          command
-          command:       "ls CAIRN.md"
+          command:       "ls CAIRN.md && grep -v 'How to begin' README.md > /dev/null"
           expected_exit: 0
         reversibility: yes
-        on_failure:    "Create CAIRN.md."
+        on_failure:    "Create CAIRN.md and clean up README.md execution section."
 
       - task_id:     T-4.12
         block_type:  BUILD

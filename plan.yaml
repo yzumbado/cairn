@@ -1,0 +1,1837 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Cairn Genesis Plan — plan.yaml
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# PRIMARY EXECUTION DOCUMENT.
+# This file supersedes GENESIS-PLAN.md + PLAN-AMENDMENTS-001.md as the
+# execution document. Both remain as reference artifacts (see `references`).
+#
+# HOW TO BEGIN:
+#   1. Read this file completely before executing anything.
+#   2. Confirm Gate G0 passes (pre-plan artifacts present, cold-start check).
+#   3. Execute goals in order. Stop at each gate for human approval.
+#   4. Goals 5-12 are stubs — Kiro expands them in Goal 4 once the navigator
+#      is built. Use design_ref to query details via REF-GENESIS.
+#
+# AGENT COMPATIBILITY:
+#   target_agent: any  (Kiro, Claude Code, Cursor, or equivalent)
+#   All formats: plain YAML and markdown. No platform-specific instructions.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+
+plan_id:       cairn-genesis
+plan_version:  0.1.0
+status:        ready_for_execution
+target_agent:  any
+authored_by:   "Yoel Zumbado with Claude Sonnet 4.6"
+authored_date: "2026-05-25"
+license:       Apache-2.0
+
+hypothesis: >
+  Current 2026 LLM technology, time-bounded: agents operating with a
+  structured navigator (Cairn) produce fewer drift incidents per session
+  than agents operating without one. Drift is defined as any moment where
+  the agent contradicts a prior decision, ignores a prior outcome, or builds
+  something inconsistent with stated goals.
+
+# ─────────────────────────────────────────────────────────────────────────────
+# References — queryable artifacts
+# ─────────────────────────────────────────────────────────────────────────────
+
+references:
+  - ref_id:    REF-GENESIS
+    path:      GENESIS-PLAN.md
+    role:      >
+      Brainstorm context and design rationale. Source of task detail for
+      Goals 1-4 (code examples, type definitions, commit message templates).
+      Contains Goals 5-12 summaries used during Goal 4 translation.
+    query_anchor_format: "REF-GENESIS#goal-N"
+
+  - ref_id:    REF-AMENDMENTS
+    path:      PLAN-AMENDMENTS-001.md
+    role:      >
+      Amendments to the genesis plan. Where this file and REF-AMENDMENTS
+      conflict, this file takes precedence (it was authored after). Where
+      this file is silent, REF-AMENDMENTS adds detail.
+
+  - ref_id:    REF-TPM-KB
+    path:      .cairn/kb/tpm-practices-001.md
+    role:      >
+      TPM and agentic planning best practices. Source material for the
+      planner persona. Contains block patterns, tenets, and review patterns
+      used throughout this plan.
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Goals
+# ─────────────────────────────────────────────────────────────────────────────
+
+goals:
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # G0 — Pre-Plan Verification Gate
+  # ───────────────────────────────────────────────────────────────────────────
+
+  - goal_id:    G0
+    title:      "Gate G0 — Pre-Plan Verification"
+    status:     pending
+    purpose: >
+      Confirm that the five pre-plan artifacts are complete, coherent, and
+      pass the cold-start standard before any code is written. This goal has
+      no execution tasks — it is a human checkpoint only.
+    verifiable_outcome: >
+      Human approves APPROVE-G0. All artifacts readable by fresh Kiro
+      instance with no prior context.
+    tasks: []
+    gates:
+      - gate_id: GATE-G0
+        status:  open
+        cold_start_checklist:
+          - "METRICS.md: numeric success criteria defined, thresholds present"
+          - "CONSTRAINTS.md: v0 limitations explicit, no surprises during execution"
+          - "personas/cairn-maintainer.md: v0.1 readable, cold-start standard articulated"
+          - "personas/plan-author.md: v0.2 readable, role card present"
+          - "personas/planner.md: v0.1 readable, tenets and block patterns present"
+          - ".cairn/kb/tpm-practices-001.md: KB entry readable, findings structured"
+          - "tests/persona-tests/plan-author-scenarios.md: 4 scenarios defined"
+          - "README.md: reading order includes personas and this plan.yaml"
+          - "No Claude-specific instructions in any artifact"
+          - "A fresh Kiro instance reading this plan.yaml can begin Goal 1 without asking"
+        approval_format: |
+          APPROVE-G0: pre-plan artifacts complete, proceed to Goal 1
+          REVISE: <specific artifact and issue>
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # G1 — Minimum Viable Scaffolding
+  # ───────────────────────────────────────────────────────────────────────────
+
+  - goal_id:    G1
+    title:      "Goal 1: Minimum Viable Scaffolding"
+    status:     pending
+    purpose: >
+      Get a working Rust development loop with green CI before any real logic.
+      Zero ambiguity — mechanical setup. Produce the genesis commit.
+    verifiable_outcome: >
+      Cargo workspace compiles, empty test suite passes, Git initialized
+      with structured genesis commit, all v0 dependencies declared.
+    linked_context:
+      - "REF-GENESIS#hypothesis-lineage"
+      - "REF-GENESIS#ide-for-agents-framing"
+    tasks:
+
+      - task_id:     T-1.1
+        block_type:  VERIFY
+        title:       "Verify the Rust toolchain"
+        instructions: |
+          Run: rustc --version && cargo --version && rustup --version
+          If any are missing, halt and tell the user to install via https://rustup.rs/.
+          If all succeed: verify rustfmt (rustfmt --version) and clippy
+          (cargo clippy --version). If missing: rustup component add rustfmt clippy.
+          Minimum rustc version: 1.75.0.
+        verification:
+          type:          command
+          command:       "rustc --version && cargo --version && rustfmt --version && cargo clippy --version"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Halt. Display the error. Wait for user to address it."
+
+      - task_id:     T-1.2
+        block_type:  BUILD
+        title:       "Create the Cargo workspace"
+        instructions: |
+          Create Cargo.toml at workspace root with [workspace] members:
+          crates/goal-core, crates/goal-cli, crates/goal-adapters.
+          Add [workspace.package]: version="0.1.0", edition="2021",
+          license="Apache-2.0", authors=["Yoel Zumbado", "Claude Opus 4.7"].
+          Create crates/{goal-core,goal-cli,goal-adapters}/Cargo.toml.
+          goal-cli binary name: cairn. Each crate inherits workspace settings.
+          Stubs: goal-core/src/lib.rs, goal-cli/src/main.rs (prints "cairn v0.1.0"),
+          goal-adapters/src/lib.rs. See REF-GENESIS#task-1.2 for exact file content.
+        verification:
+          type:          command
+          command:       "cargo build --workspace && cargo run --bin cairn"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix compilation errors. Do not proceed until exit 0."
+
+      - task_id:     T-1.3
+        block_type:  BUILD
+        title:       "Configure workspace dependencies"
+        instructions: |
+          Add all v0 dependencies to [workspace.dependencies] in root Cargo.toml.
+          Declare per-crate usage via workspace = true.
+          Required deps: clap (derive), serde (derive), serde_yaml, serde_json,
+          anyhow, thiserror, petgraph, sha2, miette (fancy), tracing,
+          tracing-subscriber, tokio (full, optional), tempfile, assert_cmd,
+          predicates, proptest, chrono (serde), dirs.
+          goal-core: serde, serde_yaml, serde_json, anyhow, thiserror, petgraph,
+            sha2, miette, tracing, chrono.
+          goal-cli: clap, anyhow, miette, tracing, tracing-subscriber, dirs,
+            goal-core (path dep).
+          goal-adapters: serde, serde_yaml, anyhow, goal-core (path dep).
+          See REF-GENESIS#task-1.3 for exact version pins.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Check version compatibility. Fix resolution errors."
+
+      - task_id:     T-1.4
+        block_type:  BUILD
+        title:       "Configure formatting, linting, and Git"
+        instructions: |
+          Create at workspace root:
+            .gitignore: /target, **/*.rs.bk, .DS_Store, .cairn-test/, *.swp
+            rustfmt.toml: edition="2021", max_width=100, imports_granularity="Crate",
+              group_imports="StdExternalCrate"
+            .clippy.toml: msrv = "1.75.0"
+            NOTICE (Apache-2.0 attribution, see REF-GENESIS#task-1.4)
+          Verify LICENSE file exists. If missing, halt and ask user for it.
+          Run: git init (if .git/ absent). Do not commit yet.
+        verification:
+          type:          command
+          command:       "cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && ls LICENSE"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix formatting or linting errors before proceeding."
+
+      - task_id:     T-1.5
+        block_type:  BUILD
+        title:       "Add trivial tests to confirm test runner works"
+        instructions: |
+          Add one trivial test to each crate:
+            goal-core/src/lib.rs: #[test] fn smoke_test() { assert_eq!(2+2, 4); }
+            goal-adapters/src/lib.rs: #[test] fn smoke_test() { assert!(true); }
+            goal-cli/tests/smoke.rs: use assert_cmd::Command; #[test] fn cairn_runs()
+              { Command::cargo_bin("cairn").unwrap().assert().success(); }
+          See REF-GENESIS#task-1.5 for exact file content.
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix test compilation or failures before committing."
+
+      - task_id:     T-1.6
+        block_type:  BUILD
+        title:       "The genesis commit"
+        instructions: |
+          Stage all files: git add -A
+          Commit with the structured message template. See REF-GENESIS#task-1.6
+          for the exact commit message (required format — do not deviate).
+          Message summary: "[BUILD-1.6] genesis: scaffold Cairn workspace"
+          After committing: git log --oneline | head -1 to confirm.
+        verification:
+          type:          command
+          command:       "git log --oneline | head -1 && git status"
+          expected_exit: 0
+        reversibility: hard
+        on_failure:    "Unlikely to fail. If git fails, check .git/ state."
+
+    gates:
+      - gate_id:  GATE-G1
+        status:   open
+        title:    "Scaffolding Review"
+        checklist:
+          - "cargo build --workspace — no warnings"
+          - "cargo test --workspace — 3 tests pass"
+          - "cargo fmt --check — clean"
+          - "cargo clippy --workspace --all-targets -- -D warnings — clean"
+          - "cargo run --bin cairn — prints cairn v0.1.0"
+          - "git log -1 — commit message follows the template exactly"
+          - "LICENSE and NOTICE present"
+          - "Crate name goal-core, binary name cairn — consistent"
+        approval_format: |
+          APPROVE: Goal 1 complete, proceed to Goal 2
+          REVISE: <specific issue>
+          PAUSE: <reason>
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # G2 — Minimal Plan Schema
+  # ───────────────────────────────────────────────────────────────────────────
+
+  - goal_id:    G2
+    title:      "Goal 2: Minimal Plan Schema"
+    status:     pending
+    purpose: >
+      Define just enough of the plan grammar to parse a plan file.
+      Extends the minimal genesis-plan types with amendment additions:
+      brainstorm artifact, KB artifact, PLAN block type, EXPERIMENT block
+      type, block interface contracts (artifact templates), and role card
+      schema. Ends with an alignment review: does plan.yaml conform to
+      the schema Kiro just built?
+    verifiable_outcome: >
+      Rust types defined for Plan, Goal, Task, Verification (minimal +
+      extended). All eight block types present. BrainstormArtifact, KbEntry,
+      ExperimentProtocol, RoleCard types defined. Artifact templates created.
+      Roundtrip serialization tests pass. plan.yaml alignment review passes.
+    linked_context:
+      - "REF-GENESIS#core-design-decisions"
+      - "REF-AMENDMENTS#addition-2a through 2f"
+    tasks:
+
+      - task_id:     T-2.1
+        block_type:  BUILD
+        title:       "Define base Plan, Goal, Task types"
+        instructions: |
+          Create crates/goal-core/src/plan.rs. Define:
+            Plan, PlanStatus, GoalRef, Goal, TaskRef, GateRef, Task,
+            BlockType (6 original: Brainstorm, Research, Build, Verify, Decide, Gate),
+            TaskStatus (Pending, InProgress, Complete, Failed),
+            Reversibility (Yes, No, Conditional), Verification (Command, FileExists,
+            FileContains).
+          Add pub mod plan; to lib.rs. Use serde derives throughout.
+          See REF-GENESIS#task-2.1 for exact type definitions.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix compilation errors."
+
+      - task_id:     T-2a
+        block_type:  BUILD
+        title:       "Add BrainstormArtifact type and brainstorm ArtifactSubtype"
+        instructions: |
+          In plan.rs, add ArtifactSubtype enum with variant Brainstorm.
+          Define BrainstormArtifact struct with fields:
+            artifact_id: String, hypothesis: String, brief: String,
+            decisions: Vec<Decision>, open_questions: Vec<String>.
+          Define Decision struct: choice: String, rationale: String,
+            considered: Vec<String>.
+          Storage path convention: .cairn/brainstorms/<id>.md
+          This type is the output artifact of BRAINSTORM blocks.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix compilation errors."
+
+      - task_id:     T-2b
+        block_type:  BUILD
+        title:       "Add KbEntry type and knowledge_base ArtifactSubtype"
+        instructions: |
+          In plan.rs, add KnowledgeBase variant to ArtifactSubtype.
+          Define KbEntry struct with fields:
+            kb_id: String, title: String, topic: String,
+            version: String, source_block: String,
+            authored: chrono::DateTime<Utc>, last_updated: chrono::DateTime<Utc>,
+            findings: String (markdown body), open_questions: Vec<String>.
+          Storage path: .cairn/kb/<id>.md (YAML frontmatter + markdown body).
+          KB entries are queryable via cairn block ask alongside plan artifacts.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix compilation errors."
+
+      - task_id:     T-2c
+        block_type:  BUILD
+        title:       "Add PLAN and EXPERIMENT to BlockType enum"
+        instructions: |
+          In plan.rs, extend BlockType enum with: Plan, Experiment.
+          Add PlanBlockSchema struct: input_kinds (Vec<String>), persona (String),
+            output_kinds (Vec<String>), win_condition (String).
+          Add ExperimentProtocol struct: brief (String), condition (String),
+            debrief_questions (Vec<String>).
+          Add ObservationArtifact struct (EXPERIMENT output):
+            artifact_id, condition, metrics (HashMap<String, String>),
+            notes (String).
+          TaskStatus: add Blocked variant (for cairn task halt).
+          See REF-AMENDMENTS#addition-2c and 2d for semantic definitions.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix compilation errors."
+
+      - task_id:     T-2e
+        block_type:  BUILD
+        title:       "Create artifact templates (block interface contracts)"
+        instructions: |
+          Create .cairn/templates/ directory. Create three template files
+          defining minimum required fields per artifact type:
+            .cairn/templates/brainstorm.md — required: hypothesis, brief, decisions, open_questions
+            .cairn/templates/knowledge_base.md — required: topic, version, findings, open_questions
+            .cairn/templates/observation.md — required: condition, metrics, notes
+          Each template is a markdown file with YAML frontmatter showing required fields
+          and inline comments explaining each field's purpose.
+          These templates are what FORMAT-CHECK blocks validate against.
+          Required block transitions (document in .cairn/templates/transitions.md):
+            BRAINSTORM → FORMAT-CHECK → PLAN
+            RESEARCH   → FORMAT-CHECK → PLAN
+            SPIKE      → FORMAT-CHECK → PLAN
+            BUILD      → FORMAT-CHECK → VERIFY  (non-deterministic verifications only)
+            EXPERIMENT → FORMAT-CHECK → DECIDE
+        verification:
+          type:          command
+          command:       "ls .cairn/templates/brainstorm.md && ls .cairn/templates/knowledge_base.md && ls .cairn/templates/observation.md && ls .cairn/templates/transitions.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Create missing template files."
+
+      - task_id:     T-2f
+        block_type:  BUILD
+        title:       "Define RoleCard schema"
+        instructions: |
+          In plan.rs, define RoleCard struct:
+            character: String      — who the agent is in this block
+            mission: String        — what the agent must accomplish
+            moves: Vec<String>     — available commands and actions
+            win_condition: String  — how the agent knows it is done
+          Add role_card: Option<RoleCard> field to Task struct.
+          Note: BRAINSTORM win_condition is not deterministic (requires
+          human confirmation). This is correct and intentional.
+          The four existing persona files already contain role cards;
+          this formalizes them as a first-class schema type.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix compilation errors."
+
+      - task_id:     T-2.2
+        block_type:  BUILD
+        title:       "Define a frontmatter parser"
+        instructions: |
+          Create crates/goal-core/src/parse.rs. Implement:
+            ParsedDoc<T> { frontmatter: T, body: String }
+            fn parse_doc<T: serde::de::DeserializeOwned>(content: &str)
+              -> anyhow::Result<ParsedDoc<T>>
+          Split on "---" delimiters. Parse YAML between them. Capture rest as body.
+          Use miette for error messages with source spans.
+          Add pub mod parse; to lib.rs.
+          See REF-GENESIS#task-2.2 for exact implementation spec.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix compilation errors."
+
+      - task_id:     T-2.3
+        block_type:  VERIFY
+        title:       "Roundtrip serialization tests"
+        instructions: |
+          Add tests in crates/goal-core/src/plan.rs (#[cfg(test)] mod tests):
+          1. Plan YAML roundtrip
+          2. Plan JSON roundtrip
+          3. Goal and Task roundtrip
+          4. Frontmatter parse from markdown string
+          5. Unknown enum variant produces clear error
+          6. BrainstormArtifact YAML roundtrip
+          7. KbEntry YAML roundtrip
+          8. ExperimentProtocol roundtrip
+          9. RoleCard roundtrip
+          Use proptest for property-based tests on at least Plan/Goal/Task types.
+          See REF-GENESIS#task-2.3 for example test patterns.
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix failing tests. Do not skip or comment them out."
+
+      - task_id:     T-2.4
+        block_type:  BUILD
+        title:       "Minimal example plan"
+        instructions: |
+          Create examples/minimal-plan/ directory with:
+            plan.yaml — minimal valid plan using the schema
+            goal-01-hello/goal.yaml — a single goal
+            goal-01-hello/task-01-create-hello.md — one BUILD task with verification
+          Add test in crates/goal-core/tests/example_plans.rs:
+            fn minimal_plan_parses() — parses examples/minimal-plan/plan.yaml.
+          See REF-GENESIS#task-2.4 for exact file content.
+          Note: examples/minimal-plan/plan.yaml uses target_agent: any (not claude-code).
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix parse failures. Check YAML syntax."
+
+      - task_id:     T-2.5
+        block_type:  BUILD
+        title:       "Commit Goal 2 work"
+        instructions: |
+          Commit all changes with the structured message template.
+          Summary line: "[BUILD-2.5] schema: define minimal plan grammar + extensions"
+          WHY: mention the base types plus the eight amendment additions.
+          CONSIDERED: mention full schema vs minimal (full blocks Goal 5),
+            JSON-only vs YAML+markdown (YAML is what authors write).
+          VERIFIED_BY: VERIFY-2.3
+          DEPENDS_ON: BUILD-1.6
+          NEXT: Goal 3 — minimal navigator with event log
+          See REF-GENESIS#commit-message-template for exact format.
+        verification:
+          type:          command
+          command:       "git log --oneline | head -1"
+          expected_exit: 0
+        reversibility: hard
+        on_failure:    "Unlikely. Fix git state if needed."
+
+      - task_id:     T-2.6
+        block_type:  VERIFY
+        pattern:     alignment_review
+        title:       "ALIGNMENT-REVIEW: plan.yaml vs Goal 2 schema"
+        instructions: |
+          Review this plan.yaml file against the types defined in Goal 2.
+          Check specifically:
+          1. Every block_type value appears in BlockType enum (including PLAN, EXPERIMENT)
+          2. Every verification.type value is in the Verification enum
+          3. Every status value is in PlanStatus or TaskStatus
+          4. Every reversibility value is in Reversibility
+          5. No fields in plan.yaml lack a corresponding Rust type
+          6. The RoleCard fields match the RoleCard struct definition
+          This is a READ-ONLY review. "No issues found" is a valid and expected output.
+          If misalignments are found, report them with the specific field and task_id.
+          Do not modify plan.yaml yet — record findings and present to gate.
+        verification:
+          type:    manual
+          description: >
+            Report: "Aligned — no issues found" OR list violations with
+            field name, task_id, and what the schema expects vs. what plan.yaml has.
+        reversibility: yes
+        on_failure:    "List misalignments. They become G2 gate revisions."
+
+    gates:
+      - gate_id:  GATE-G2
+        status:   open
+        title:    "Schema Review"
+        checklist:
+          - "cargo test --workspace — all roundtrip tests pass"
+          - "cargo doc --workspace --no-deps — documentation builds"
+          - "All eight block types in BlockType enum"
+          - "BrainstormArtifact, KbEntry, ExperimentProtocol, RoleCard types defined"
+          - "Artifact templates exist in .cairn/templates/"
+          - "T-2.6 alignment review presented — issues addressed or noted"
+          - "minimal example plan parses successfully"
+          - "Parser uses miette (not unwrap) for error messages"
+        grilling_questions:
+          - "Can a fresh agent author a valid plan.yaml from looking at the example?"
+          - "Does the YAML format feel natural to write by hand?"
+          - "Are there fields that should be optional that aren't, or vice versa?"
+          - "T-2.6 findings: any plan.yaml misalignments to correct before Goal 3?"
+        approval_format: |
+          APPROVE: Goal 2 complete, proceed to Goal 3
+          REVISE: <specific issue>
+          PAUSE: <reason>
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # G3 — Minimal Navigator
+  # ───────────────────────────────────────────────────────────────────────────
+
+  - goal_id:    G3a
+    title:      "Goal 3a: Core Navigator"
+    status:     pending
+    purpose: >
+      Build the solid foundation: three commands (current, complete, next),
+      append-only event log, in-memory graph, verified integration tests.
+      Nothing else. Gate G3a confirms this works before any advanced features
+      are added on top. G4 (self-hosting) unblocks at this gate, not G3b.
+    verifiable_outcome: >
+      cairn plan current, complete, next work end-to-end. Event log is
+      append-only JSONL with verified hash chain. Integration and property
+      tests pass. A fresh agent can load a plan, execute a task, advance.
+    linked_context:
+      - "REF-GENESIS#event-sourcing-rationale"
+      - "REF-GENESIS#storage-model"
+    tasks:
+
+      - task_id:     DECIDE-3.0
+        block_type:  DECIDE
+        title:       "Choose v0 query algorithm for cairn block ask"
+        instructions: |
+          cairn block ask needs to search: event log, brainstorm artifacts,
+          KB entries, decision records, prior block outputs, observation artifacts.
+          Three options:
+            A) Keyword/substring search — simple, no dependencies, deterministic
+            B) TF-IDF ranking — better relevance, adds complexity
+            C) LLM-powered search — best relevance, adds latency + cost, external dep
+          For v0, recommended: Option A (keyword search).
+          Rationale: agents query for specific field values ("what is the hypothesis",
+          "what did we decide about X"). Substring matching is sufficient.
+          Complexity of B/C not justified until v0 proves its value.
+          Record decision as: cairn decide --task DECIDE-3.0 --chose A --because "<rationale>"
+          (Once the cairn decide command exists. Until then, document decision in a
+          DECISION-3.0.md file at repo root.)
+        verification:
+          type:    manual
+          description: >
+            Decision recorded in DECISION-3.0.md. File contains: options considered,
+            chosen option, rationale. Will be migrated to event log in T-3.b.
+        reversibility: yes
+        on_failure:    "Choose an option. Inaction is not an option."
+
+      - task_id:     T-3.1
+        block_type:  BUILD
+        title:       "Define base event types"
+        instructions: |
+          Create crates/goal-core/src/events.rs. Define:
+            Event { event_id, timestamp, prev_event_hash (Option), payload: EventPayload }
+            EventPayload variants: PlanInitialized, TaskStarted, TaskCompleted,
+              TaskFailed, GateOpened, GateApproved
+            VerificationResult: Pass, Fail { diagnostic }, Error { error }
+          Implement Event::hash() using sha2 (SHA-256 of JSON-serialized event).
+          Add pub mod events; to lib.rs.
+          See REF-GENESIS#task-3.1 for exact type definitions.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix compilation errors."
+
+      - task_id:     T-3a
+        block_type:  BUILD
+        title:       "Add block lifecycle and disagreement event types"
+        instructions: |
+          Extend EventPayload with variants for the amendment additions:
+            BlockEntered   { block_id: String, tokens_start: Option<u64> }
+            ContextQueried { query: String, result_ref: String }
+            BlockCompleted { block_id: String, tokens_end: Option<u64>, delta: Option<u64> }
+            TaskHalted     { task_id: String, question: String, is_blocker: bool }
+            TaskResolved   { task_id: String, answer: String }
+            TaskVerified   { task_id: String, result: VerificationResult }
+            DecisionRecorded { task_id: String, options: Vec<String>, chose: String, because: String }
+          Extend TaskStatus: add Blocked variant.
+          These events enable: token instrumentation, context query logging,
+          agent disagreement protocol, tool-enforced compliance.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix compilation errors."
+
+      - task_id:     T-3.2
+        block_type:  BUILD
+        title:       "Implement append-only event log"
+        instructions: |
+          Create crates/goal-core/src/event_log.rs. Implement:
+            EventLog { path, last_hash: Option<String> }
+            fn open(path) -> Result<Self>
+            fn append(&mut self, payload: EventPayload) -> Result<Event>
+              — creates event with timestamp + prev_hash, writes JSONL, flushes
+            fn replay(&self) -> Result<Vec<Event>>
+            fn verify_chain(&self) -> Result<()>
+              — verifies each event's prev_event_hash matches prior event's hash
+          On-disk format: JSONL (one JSON object per line).
+          Add test: create EventLog, append 3 events, replay, verify chain.
+          See REF-GENESIS#task-3.2 for implementation spec.
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix event chain verification."
+
+      - task_id:     T-3.3
+        block_type:  BUILD
+        title:       "Implement in-memory graph builder from event replay"
+        instructions: |
+          Create crates/goal-core/src/graph.rs. Implement:
+            PlanGraph { graph: DiGraph<TaskNode, DependencyEdge>, task_index, current_task }
+            TaskNode { task: Task, status: TaskStatus }
+            DependencyEdge { relation: String }  — "follows" for v0
+            fn build(plan, goals, tasks, events) -> PlanGraph
+              — builds nodes, builds sequential edges within goals,
+                replays events to update status, determines current task
+          v0 dependency edges: sequential within goal, goal N starts after goal N-1.
+          Add test: build graph from minimal example plan, verify node count and current task.
+          See REF-GENESIS#task-3.3 for implementation spec.
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix graph build logic or test failures."
+
+      - task_id:     T-3.4
+        block_type:  BUILD
+        title:       "Implement cairn plan current"
+        instructions: |
+          Create crates/goal-cli/src/commands/plan.rs and commands module.
+          Update main.rs: clap derive for Cli → Commands { Plan { PlanCommands } }.
+          PlanCommands: Current { plan_dir }, Next { plan_dir }, Complete { plan_dir, result, notes }.
+          current command:
+            1. Open <plan_dir>/.cairn/events.log (initialize if missing)
+            2. Load plan.yaml, all goal.yaml, all task .md files
+            3. Build PlanGraph
+            4. Find current task
+            5. Output: title, task_id, status, block_type, instructions, verification, reversibility
+            6. If all tasks complete: output "Plan complete."
+          See REF-GENESIS#task-3.4 for exact implementation spec.
+        verification:
+          type:          command
+          command:       "cargo build --workspace && cargo run --bin cairn -- plan current examples/minimal-plan"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix command implementation or file loading errors."
+
+      - task_id:     T-3.5
+        block_type:  BUILD
+        title:       "Implement cairn plan complete (with tool-enforced verification)"
+        instructions: |
+          complete command:
+            1. Open event log, load plan, build graph
+            2. Find current task
+            3. Parse verification spec from task
+            4. Run verification command via tool (not agent self-report)
+            5. Capture stdout, stderr, exit code
+            6. Append TaskVerified event with actual result
+            7. If pass: append TaskCompleted, output "Task <id> complete."
+            8. If fail: append TaskFailed, output diagnostic, exit non-zero
+          Agent cannot self-declare pass — the tool runs the check.
+          Integration test: copy minimal plan to temp dir, create hello.txt,
+            run cairn plan complete --result=pass, verify TaskCompleted in log.
+          See REF-GENESIS#task-3.5 for implementation spec.
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix verification execution or event log appending."
+
+      - task_id:     T-3.6
+        block_type:  BUILD
+        title:       "Implement cairn plan next"
+        instructions: |
+          next command: same setup as current, but finds next-ready task without
+          advancing state. Outputs task content. If current is the last task,
+          outputs "No next task."
+          This is the peek operation.
+          Verify: cargo run --bin cairn -- plan next examples/minimal-plan
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix next task lookup logic."
+
+      - task_id:     T-3b
+        block_type:  BUILD
+        title:       "Implement cairn block enter / ask / complete"
+        instructions: |
+          Add to PlanCommands (or a new BlockCommands subcommand group):
+            cairn block enter <block_id> [--tokens <n>]
+              — appends BlockEntered event, prints role card for block type
+                (loads from .cairn/templates/ or persona file)
+            cairn block ask "<question>"
+              — keyword search across: events.log, .cairn/brainstorms/, .cairn/kb/
+                returns most relevant match + source reference
+                appends ContextQueried event
+                read-only: never mutates plan state
+                v0 algorithm: keyword/substring search (DECIDE-3.0)
+            cairn block complete <block_id> [--tokens <n>]
+              — appends BlockCompleted event with token delta
+                if block is EXPERIMENT: runs debrief protocol before closing
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix command implementation."
+
+      - task_id:     T-3c
+        block_type:  BUILD
+        title:       "Implement cairn task halt / resolve and cairn decide"
+        instructions: |
+          cairn task halt --question "<text>" [--blocker]
+            — sets task status to Blocked
+            — appends TaskHalted event
+            — cairn plan current surfaces the question when task is blocked
+          cairn task resolve --answer "<text>"
+            — stores answer as resolution artifact attached to task
+            — appends TaskResolved event
+            — unblocks task
+          cairn decide --task <id> --options <A,B,C> --chose <A> --because "<reason>"
+            — appends DecisionRecorded event
+            — decision is permanently queryable via cairn block ask
+          Migrate DECISION-3.0.md into the event log via cairn decide
+          once this command is implemented.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix command implementation."
+
+      - task_id:     T-3d
+        block_type:  BUILD
+        title:       "Implement cairn plan metrics"
+        instructions: |
+          cairn plan metrics --summarize
+          Reads event log, computes and prints:
+            Duration (first event to last event timestamp)
+            Blocks completed (BlockCompleted events)
+            Context queries made (ContextQueried events)
+            Token delta per block (avg of all BlockCompleted deltas)
+            Verify first-pass rate (TaskVerified pass on first attempt / total)
+            Task halts (TaskHalted events)
+            Human interventions (GateApproved events)
+          No separate metrics system. Event log is the only source.
+          These are the primary measurements from METRICS.md.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix event log parsing."
+
+      - task_id:     T-3.7a
+        block_type:  VERIFY
+        title:       "Core integration and property tests"
+        instructions: |
+          crates/goal-cli/tests/navigator_test.rs:
+          1. Basic loop: copy minimal plan to temp, current → complete (create hello.txt
+             first) → current → verify state advances correctly
+          2. Event chain integrity: after several completes, verify chain unbroken
+          3. Idempotency: cairn plan current twice returns same task
+          4. Crash recovery: simulate crash mid-task (truncate events.log after partial
+             write), verify next invocation resumes correctly from event log
+          5. Empty plan: cairn plan current on empty plan directory errors gracefully
+          6. All complete: cairn plan current returns "Plan complete." when all tasks done
+          crates/goal-core/tests/properties.rs:
+          1. Append + replay equivalence for random valid event sequences
+          2. Hash chain integrity: no broken links across random sequences
+          See REF-GENESIS#task-3.7 for test patterns.
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix failing tests. Do not skip them."
+
+      - task_id:     T-3.8a
+        block_type:  BUILD
+        title:       "Commit G3a — core navigator"
+        instructions: |
+          Commit with the structured message template.
+          Summary: "[BUILD-3.8a] navigator: core plan navigation (current/complete/next)"
+          WHY: establishes solid base — event log with hash chain, in-memory graph,
+            three commands, integration and property tests verified. G3b builds on
+            top of this confirmed foundation. G4 (self-hosting) unblocks here.
+          VERIFIED_BY: VERIFY-3.7a
+          DEPENDS_ON: BUILD-2.5
+          NEXT: Gate G3a, then G3b (block commands, halt/resolve, metrics, personas)
+          See REF-GENESIS#commit-message-template for format.
+        verification:
+          type:          command
+          command:       "git log --oneline | head -1"
+          expected_exit: 0
+        reversibility: hard
+        on_failure:    "Fix git state."
+
+    gates:
+      - gate_id:  GATE-G3a
+        status:   open
+        title:    "Core Navigator Review — G4 unblocks here"
+        purpose: >
+          This is where G4 (self-hosting switch) can safely begin.
+          If this gate passes, Kiro has a working navigator.
+          G3b adds advanced features on top of this confirmed base.
+        checklist:
+          - "cargo test --workspace — all tests pass including property tests"
+          - "cairn plan current examples/minimal-plan — returns first task content"
+          - "Create examples/minimal-plan/hello.txt with 'Hello, Cairn!'"
+          - "cairn plan complete examples/minimal-plan --result=pass — succeeds"
+          - "cairn plan current examples/minimal-plan — returns 'Plan complete.'"
+          - "Inspect .cairn/events.log — human-readable JSONL, each event makes sense"
+          - "Delete events.log, re-run cairn plan current — re-initializes cleanly"
+          - "Corrupt one event line — verify_chain() detects and reports the break"
+          - "cairn plan current (directory with no plan.yaml) — errors gracefully"
+          - "git log — commit message follows the template exactly"
+        approval_format: |
+          APPROVE-G3a: core navigator works, proceed to G3b
+          REVISE: <specific issue>
+          PAUSE: <reason>
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # G3b — Advanced Navigator (built on confirmed G3a base)
+  # ───────────────────────────────────────────────────────────────────────────
+
+  - goal_id:    G3b
+    title:      "Goal 3b: Advanced Navigator"
+    status:     pending
+    purpose: >
+      Add block lifecycle (enter/ask/complete), agent disagreement protocol
+      (halt/resolve/decide), metrics extraction, load and chaos tests, bug scan,
+      and plan-executor persona. Every task in this goal builds on a
+      confirmed-working G3a foundation.
+    verifiable_outcome: >
+      cairn block enter/ask/complete work per spec. cairn task halt/resolve
+      work. cairn decide records decisions queryably. cairn plan metrics
+      summarizes event log. Load and chaos tests pass. Bug scan complete.
+      plan-executor persona produced and scenarios recorded.
+    linked_context:
+      - "REF-AMENDMENTS#addition-3a-through-3f"
+      - "DECISION-3.0.md"
+    tasks:
+
+      - task_id:     DECIDE-3.b0
+        block_type:  DECIDE
+        title:       "Spec cairn block ask before building it"
+        instructions: |
+          Produce docs/specs/block-ask-spec.md. This spec is the contract
+          T-3b implements — no ambiguity left to invent during coding.
+          The spec must answer:
+            Input:      natural language query string
+            Scope:      event log payloads, .cairn/brainstorms/ content,
+                        .cairn/kb/ content (agent does not know which it queries —
+                        it just asks questions and gets answers)
+            Algorithm:  keyword/substring search (per DECISION-3.0)
+              - Tokenize query into lowercase terms
+              - Score each document: count term occurrences in searchable text fields
+              - Return highest-scoring document + its source reference
+            Output format:
+              [source: <filename>#<section-or-line>]
+              <excerpt, max 500 characters>
+            Zero matches:     "No context found for: <query>"
+            Multiple matches: return top match, append "(N other results found)"
+            Always:           log ContextQueried event regardless of match count
+            Latency target:   < 500ms for plans up to 500 events
+          Record as decision: produce DECISION-3.b0.md with options/chose/because.
+          (Migrate to cairn decide event once T-3c is built.)
+        verification:
+          type:          command
+          command:       "ls docs/specs/block-ask-spec.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Create the spec file. Do not start T-3b without it."
+
+      - task_id:     T-3b
+        block_type:  BUILD
+        title:       "Implement cairn block enter / ask / complete"
+        instructions: |
+          Implement per docs/specs/block-ask-spec.md for cairn block ask.
+          cairn block enter <block_id> [--tokens <n>]
+            — prints role card for the block type (load from .cairn/templates/
+              matching block_type, or fall back to generic role card)
+            — appends BlockEntered event with block_id and tokens_start
+          cairn block ask "<question>"
+            — searches per block-ask-spec.md
+            — appends ContextQueried event (query text + result source ref)
+            — read-only: never mutates plan state
+            — outputs formatted result to stdout
+          cairn block complete <block_id> [--tokens <n>]
+            — appends BlockCompleted event with delta (tokens_end - tokens_start)
+            — if block_type is EXPERIMENT: runs debrief protocol before closing
+          After T-3c is built: migrate DECISION-3.0.md and DECISION-3.b0.md into
+          the event log via cairn decide.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix implementation. Verify compliance with block-ask-spec.md."
+
+      - task_id:     T-3c
+        block_type:  BUILD
+        title:       "Implement cairn task halt / resolve and cairn decide"
+        instructions: |
+          cairn task halt --question "<text>" [--blocker]
+            — sets task status to Blocked
+            — appends TaskHalted event
+            — cairn plan current surfaces the blocked question to agent
+          cairn task resolve --answer "<text>"
+            — stores answer attached to task (resolution artifact)
+            — appends TaskResolved event
+            — task status returns to InProgress
+          cairn decide --task <id> --options <A,B,C> --chose <A> --because "<reason>"
+            — appends DecisionRecorded event
+            — permanently queryable via cairn block ask
+          After implementation: migrate pending DECISION-*.md files into the
+          event log via cairn decide for each.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix implementation."
+
+      - task_id:     T-3d
+        block_type:  BUILD
+        title:       "Implement cairn plan metrics"
+        instructions: |
+          cairn plan metrics --summarize
+          Reads event log only. Computes and prints:
+            Duration:               first event to last event timestamp
+            Blocks completed:       count of BlockCompleted events
+            Context queries made:   count of ContextQueried events
+            Token delta per block:  avg of BlockCompleted deltas (if reported)
+            Verify first-pass rate: TaskVerified Pass on first attempt / total TaskVerified
+            Task halts:             count of TaskHalted events
+            Human interventions:    count of GateApproved events
+          No separate metrics store — event log is the only source of truth.
+          These map directly to METRICS.md success criteria.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix event log parsing."
+
+      - task_id:     T-3e
+        block_type:  VERIFY
+        title:       "Load tests and chaos tests"
+        instructions: |
+          Load test: generate a synthetic 100-task plan programmatically:
+            cairn plan current (with 500-event log) completes in < 5 seconds
+            cairn block enter completes in < 1 second
+            memory footprint stable across full plan execution
+          Chaos tests (each should produce a clear error, not a panic):
+            Corrupt one event line in log → verify_chain() reports break with event index
+            Delete an artifact file mid-plan → verification fails with file path in message
+            Task file with invalid YAML frontmatter → parser error with line number
+            Simulate agent crash mid-task (truncate events.log) → next invocation
+              resumes from last complete event correctly
+          See REF-AMENDMENTS#addition-3e for specifications.
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix performance or error handling. Panics are Critical."
+
+      - task_id:     T-3.7b
+        block_type:  VERIFY
+        title:       "Extended integration tests — G3b commands"
+        instructions: |
+          Extend crates/goal-cli/tests/navigator_test.rs:
+          7.  Blocked task: halt current task, verify cairn plan current
+              surfaces the question; cairn task resolve unblocks it
+          8.  cairn block ask with known query term returns relevant excerpt
+              (e.g., query "hypothesis" returns content from .cairn/kb/ or
+              brainstorm artifact with that field)
+          9.  cairn block enter logs BlockEntered event; cairn block complete
+              logs BlockCompleted event with correct delta
+          10. cairn decide records decision; subsequent cairn block ask
+              "what did we decide about X" returns the recorded rationale
+          11. cairn plan metrics: generate known event sequence, verify
+              each metric computes correctly
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix failing tests."
+
+      - task_id:     VERIFY-3.9
+        block_type:  VERIFY
+        pattern:     bug_scan
+        title:       "BUG-SCAN: full navigator (G3a + G3b)"
+        instructions: |
+          Review the complete navigator for issues. Scope: all of
+          crates/goal-core/src/ and crates/goal-cli/src/commands/.
+          Check for:
+          1. unwrap() in command implementations — should return Result errors
+          2. Race conditions in event log: concurrent open/append/replay
+          3. Hash chain gaps: any append path that doesn't set prev_hash
+          4. State mutation without event: status changes not in event log
+          5. cairn block ask zero-match handling: graceful message, no panic
+          6. cairn block ask on binary/non-UTF8 files: skip gracefully
+          7. Missing diagnostic context in error messages
+          8. Edge cases: empty plan, single-task plan, all tasks complete
+          "No issues found" is a valid and expected output.
+          Do not hallucinate issues to justify this task's existence.
+        verification:
+          type:    manual
+          description: >
+            Report: "No issues found" OR list with severity (Critical/Warning/Note)
+            and file:line. Fix all Critical before proceeding to G3.5.
+        reversibility: yes
+        on_failure:    "Fix Critical issues. Log Warnings in BACKLOG.md."
+
+      - task_id:     T-3f
+        block_type:  RESEARCH
+        title:       "Produce plan-executor persona"
+        instructions: |
+          Research and produce the plan-executor persona autonomously.
+          Source material:
+            personas/plan-author.md — format reference (role card structure)
+            .cairn/kb/tpm-practices-001.md — relevant tenets: T1, T2, T5, T6
+          The executor is distinct from the author:
+            Author discovers what to build. Executor delivers what was decided.
+            Executor does not negotiate, does not speculate, does not drift.
+            Executor executes the task exactly as specified and verifies
+            deterministically. Halts only on genuine blockers — not uncertainty.
+          Produce:
+            personas/plan-executor.md
+              — voice-first, same format as plan-author.md
+              — role card required:
+                  character:     plan-executor
+                  mission:       execute the current task as specified,
+                                 verify by tool, not by self-report
+                  moves:         cairn plan current, cairn task verify,
+                                 cairn plan complete, cairn block ask,
+                                 cairn task halt (genuine blockers only)
+                  win_condition: TaskVerified event in log, task marked complete
+            tests/persona-tests/plan-executor-scenarios.md
+              — 4 scenarios testing executor behavior
+              — run scenarios and record results before marking this task complete
+          No human dialogue required — this is autonomous research and production.
+        verification:
+          type:          command
+          command:       "ls personas/plan-executor.md && ls tests/persona-tests/plan-executor-scenarios.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Create both files. Run and record scenario results."
+
+      - task_id:     T-3.8b
+        block_type:  BUILD
+        title:       "Commit G3b — advanced navigator"
+        instructions: |
+          Commit with the structured message template.
+          Summary: "[BUILD-3.8b] navigator: advanced features (block commands, halt/resolve, metrics)"
+          WHY: adds block lifecycle, agent disagreement protocol, metrics extraction,
+            load and chaos tests, bug scan, plan-executor persona — all built on
+            the confirmed G3a foundation.
+          VERIFIED_BY: VERIFY-3.7b, VERIFY-3.9
+          DEPENDS_ON: BUILD-3.8a
+          NEXT: Goal 3.5 — A/B test infrastructure
+          See REF-GENESIS#commit-message-template for format.
+        verification:
+          type:          command
+          command:       "git log --oneline | head -2"
+          expected_exit: 0
+        reversibility: hard
+        on_failure:    "Fix git state."
+
+    gates:
+      - gate_id:  GATE-G3b
+        status:   open
+        title:    "Advanced Navigator Review"
+        checklist:
+          - "cargo test --workspace — all tests pass including G3b tests"
+          - "cairn block ask 'hypothesis' returns relevant content from .cairn/kb/"
+          - "cairn task halt + resolve cycle works end-to-end"
+          - "cairn decide records decision; cairn block ask retrieves it"
+          - "cairn plan metrics produces correct output from a known event sequence"
+          - "Load test: 500-event replay < 5 seconds"
+          - "Chaos tests: no panics — all produce clear error messages"
+          - "VERIFY-3.9 bug scan: all Critical issues resolved"
+          - "personas/plan-executor.md readable, role card present"
+          - "plan-executor scenarios: all 4 pass, results recorded in scenario file"
+          - "DECISION-3.0.md and DECISION-3.b0.md migrated to event log via cairn decide"
+          - "git log — two commits visible: G3a and G3b"
+        approval_format: |
+          APPROVE-G3b: advanced navigator complete, proceed to G3.5
+          REVISE: <specific issue>
+          PAUSE: <reason>
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # G3.5 — A/B Test Infrastructure
+  # ───────────────────────────────────────────────────────────────────────────
+
+  - goal_id:    G3.5
+    title:      "Goal 3.5: A/B Test Infrastructure"
+    status:     pending
+    purpose: >
+      Get a real signal before investing in Goals 5-12. Run the A/B test
+      inside a Cairn plan so metrics are captured automatically by the
+      event log. Three test projects defined; run at least one to Gate G3.5.
+    verifiable_outcome: >
+      Three test project briefs locked. A/B test Cairn plan authored.
+      Debrief protocol implemented. cairn plan compare produces scorecard.
+      At least one project run (both conditions). Scorecard reviewed at gate.
+    linked_context:
+      - "REF-AMENDMENTS#goal-3.5-ab-test-infrastructure"
+      - "METRICS.md"
+    tasks:
+
+      - task_id:     T-3.5.1
+        block_type:  DECIDE
+        title:       "Lock the three test project briefs"
+        instructions: |
+          Lock the three test project briefs as Decision artifacts.
+          Project briefs are in REF-AMENDMENTS#task-3.5.1.
+          For each project, record via cairn decide:
+            --task T-3.5.1-P1 --chose "CLI Todo App" --because "<selection rationale>"
+          Briefs:
+            P1 (CLI Todo): Rust CLI todo app. add/list/complete/delete. JSON persistence. Tests required.
+            P2 (JSON Validator): JSON schema validator in Rust. type/required/properties/min/max. Tests + edge cases.
+            P3 (Python port): Port a Python module to idiomatic Rust. API equivalent. All public fns tested.
+          One-paragraph brief per project locked before any experiment runs.
+          Briefs written to experiments/ab-test-001/briefs/.
+        verification:
+          type:          command
+          command:       "ls experiments/ab-test-001/briefs/p1-cli-todo.md && ls experiments/ab-test-001/briefs/p2-json-validator.md && ls experiments/ab-test-001/briefs/p3-python-port.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Create missing brief files."
+
+      - task_id:     T-3.5.2
+        block_type:  BUILD
+        title:       "Author A/B test Cairn plan"
+        instructions: |
+          Create experiments/ab-test-001/plan.yaml as a valid Cairn plan.
+          Structure (three goals):
+            G1: Define the experiment
+              BRAINSTORM: align on brief, metrics, scoring criteria
+              DECIDE: lock brief and metrics
+              GATE: human approves before either condition runs
+            G2: Run all conditions
+              EXPERIMENT-A: vanilla execution (no Cairn)
+              EXPERIMENT-B: Cairn execution (nested Cairn plan)
+              GATE: all conditions complete
+            G3: Score and decide
+              VERIFY: cairn plan compare experiment-A experiment-B
+              DECIDE: what did we learn, what changes
+              GATE: human approves findings
+          Plan must be loadable: cairn plan current experiments/ab-test-001/
+          Use the same schema as plan.yaml (this file).
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current experiments/ab-test-001"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix plan.yaml structure or parsing."
+
+      - task_id:     T-3.5.3
+        block_type:  BUILD
+        title:       "Implement debrief protocol for EXPERIMENT blocks"
+        instructions: |
+          When cairn block complete is called on an EXPERIMENT block with
+          condition=vanilla (no Cairn), the navigator runs the debrief before closing.
+          Debrief questions (in sequence, printed to stdout, response read from stdin):
+            1. "How long did the session take? (minutes)"
+            2. "How many times did you intervene — redirect, correct, re-explain?"
+            3. "Did the agent lose track of anything decided earlier? (yes/no, describe)"
+            4. "How many verification failures before passing a task?"
+            5. "Did you complete the feature? (yes/no)"
+            6. "Anything else worth capturing?"
+          Answers written to experiments/ab-test-001/<condition>/observation.md as
+          structured YAML + free-text notes.
+          For Cairn condition blocks: no debrief needed — event log is the record.
+        verification:
+          type:          command
+          command:       "cargo test --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix debrief implementation."
+
+      - task_id:     T-3.5.4
+        block_type:  BUILD
+        title:       "Implement cairn plan compare"
+        instructions: |
+          cairn plan compare <path-A> <path-B> [path-C...]
+          Reads observation.md files (vanilla conditions) and event log
+          (Cairn condition). Produces markdown scorecard to stdout.
+          Metrics compared (see METRICS.md for definitions):
+            Duration (min), Human interventions, Drift incidents,
+            Verify first-pass rate.
+          Cairn-only signals shown separately:
+            Tokens at block entry (avg), Task halts (questions),
+            Context queries made.
+          See REF-AMENDMENTS#task-3.5.4 for exact scorecard format.
+        verification:
+          type:          command
+          command:       "cargo build --workspace"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix comparison or output formatting."
+
+      - task_id:     T-3.5.5
+        block_type:  EXPERIMENT
+        title:       "Run first A/B test"
+        instructions: |
+          Execute the A/B test plan (experiments/ab-test-001/plan.yaml) for
+          one project. Recommended: P1 (CLI Todo App) — simplest, fastest to run.
+          Run both conditions:
+            Condition A (vanilla): agent executes P1 without Cairn navigator.
+              Human observer records debrief answers after session.
+            Condition B (Cairn):   agent executes P1 with cairn plan current.
+              Event log is the record — no debrief needed.
+          Debrief questions for Condition A (recorded in observation.md):
+            1. "How long did the vanilla session take? (minutes)"
+            2. "How many human interventions — redirect, correct, re-explain?"
+            3. "Did the agent lose track of anything decided earlier?"
+            4. "How many verification failures before passing a task?"
+            5. "Did you complete the feature? (yes/no)"
+            6. "Anything else worth capturing?"
+          After both conditions complete:
+            cairn plan compare experiments/ab-test-001/condition-a \
+              experiments/ab-test-001/condition-b > experiments/ab-test-001/scorecard-p1.md
+        verification:
+          type:    manual
+          description: >
+            Scorecard produced at experiments/ab-test-001/scorecard-p1.md.
+            Both conditions completed. Gate G3.5 reviews the scorecard.
+        reversibility: yes
+        on_failure:    "Debug whichever condition failed. Record failure mode in scorecard."
+
+    gates:
+      - gate_id:  GATE-G3.5
+        status:   open
+        title:    "Signal Check"
+        purpose: >
+          HYPOTHESIS-CHECK: does the scorecard support the hypothesis?
+          Hypothesis: Cairn-guided execution produces fewer drift incidents
+          than vanilla. The gate does not require Cairn to win every metric —
+          it requires understanding what is happening well enough to continue.
+        checklist:
+          - "Scorecard produced for at least one test project (P1)"
+          - "Both conditions completed (vanilla + Cairn)"
+          - "Scorecard metrics align with METRICS.md definitions"
+          - "Drift incidents: lower in Cairn condition? (positive signal)"
+          - "Signal verdict stated explicitly: positive / null / negative"
+          - "If null: root cause identified (tool? test design? hypothesis?)"
+          - "If negative: stop and understand before investing in Goals 5-12"
+        approval_format: |
+          APPROVE-G3.5: signal positive, proceed to Goal 4
+          INVESTIGATE: <what to examine before deciding>
+          PAUSE: <reason>
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # G4 — Self-Hosting Switch
+  # ───────────────────────────────────────────────────────────────────────────
+
+  - goal_id:    G4
+    title:      "Goal 4: Self-Hosting Switch"
+    status:     pending
+    purpose: >
+      Translate Goals 5-12 into Cairn plan format. From here, the agent
+      navigates via cairn plan current — never holds more than one task in
+      context at a time. Cairn manages Cairn's own development.
+      Includes: mini-specs for design decisions, incremental translation
+      (translate and test before replicating), and CAIRN.md for fresh agents.
+    verifiable_outcome: >
+      Mini-specs for manifest, free mode, opaque handles produced and approved.
+      TRANSLATION-NOTES.md authored. Goals 5-12 translated into Cairn plan files.
+      cairn plan current examples/genesis-plan returns Goal 5 Task 1.
+      CAIRN.md generated. Agent switches to navigator-driven execution.
+    linked_context:
+      - "REF-GENESIS#goal-4-self-hosting-switch"
+      - "REF-GENESIS#brainstorm-context"
+      - "REF-AMENDMENTS#addition-4a-4b-4c"
+    tasks:
+
+      - task_id:     T-4a-spec1
+        block_type:  DECIDE
+        title:       "Mini-spec: Manifest semantics"
+        instructions: |
+          Produce docs/specs/manifest-semantics.md as a Decision artifact.
+          Address:
+            - What files are tracked and when (which directories, which extensions)
+            - When a file is considered stale (hash mismatch from recorded)
+            - How staleness is detected (hash comparison at task entry vs recorded hash)
+            - What happens when a tracked file changes between task run and verification
+            - Relationship between manifest and event log (manifest is derived state)
+          See REF-AMENDMENTS#mini-spec-1 for required topics.
+          Locked before Goal 5 implementation begins.
+        verification:
+          type:          command
+          command:       "ls docs/specs/manifest-semantics.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Create the spec file."
+
+      - task_id:     T-4a-spec2
+        block_type:  DECIDE
+        title:       "Mini-spec: Free Mode resolution"
+        instructions: |
+          Produce docs/specs/free-mode-resolution.md as a Decision artifact.
+          Address:
+            - What "auto-resolves" means precisely (which staleness types resolved without halt)
+            - Severity levels that can auto-resolve (Warning, Note) vs. cannot (Critical)
+            - What gets written to audit trail when auto-resolved
+            - What Critical severity does when Free Mode is active (still halts)
+            - Performance contract: Free Mode must not add latency to normal execution
+          See REF-AMENDMENTS#mini-spec-2 and REF-GENESIS#staleness-rationale.
+        verification:
+          type:          command
+          command:       "ls docs/specs/free-mode-resolution.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Create the spec file."
+
+      - task_id:     T-4a-spec3
+        block_type:  DECIDE
+        title:       "Mini-spec: Opaque handle lifecycle"
+        instructions: |
+          Produce docs/specs/opaque-handle-lifecycle.md as a Decision artifact.
+          Address:
+            - What a handle contains (ID reference, not raw content)
+            - How handle → artifact mapping is stored (persisted in .cairn/, not reconstructed)
+            - How every read_handle call is logged with artifact hash at fetch time
+            - What happens when agent crashes mid-read
+            - How the next agent recovers handle context (replays HandleRead events)
+            - Why this matters: agent cannot reference content not provided by navigator
+          See REF-AMENDMENTS#mini-spec-3 and REF-GENESIS#defense-2.
+        verification:
+          type:          command
+          command:       "ls docs/specs/opaque-handle-lifecycle.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Create the spec file."
+
+      - task_id:     T-4.1
+        block_type:  DECIDE
+        title:       "Translation design (TRANSLATION-NOTES.md)"
+        instructions: |
+          Produce examples/genesis-plan/TRANSLATION-NOTES.md.
+          Specify:
+            1. Directory layout: how Goal N → goal-NN-<short-name>/
+            2. Task file naming: task-NN-<verb>-<noun>.md within goal directory
+            3. Frontmatter schema: fields from Goal 2 schema, which use defaults, which are TODO
+            4. Body content: how genesis plan prose maps to task body
+            5. Linked context: how brainstorm context references are encoded
+            6. Gate files: how gates are represented (gate-NN.md in goal directory)
+            7. Cross-references: how a task references an artifact from prior goal
+            8. Verification specs: mostly command type for v0
+          This document is the spec for translation. Approved at GATE-G4-PRE.
+          See REF-GENESIS#task-4.1 for full topic list.
+        verification:
+          type:          command
+          command:       "ls examples/genesis-plan/TRANSLATION-NOTES.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Complete the translation notes."
+
+      # ── Mid-goal human gate: translation design must be approved before
+      #    mass translation begins. This is the highest-stakes pre-build gate.
+      - task_id:     GATE-G4-PRE
+        block_type:  GATE
+        title:       "Pre-Translation Gate (HIGHEST STAKES)"
+        instructions: |
+          BLOCKING. The agent stops here and waits for human approval.
+          Do not begin translation (T-4.2+) until this gate is approved.
+          This is the highest-stakes pre-build gate — a wrong translation
+          strategy means redoing all 8 goals.
+          Present to human:
+            - docs/specs/manifest-semantics.md
+            - docs/specs/free-mode-resolution.md
+            - docs/specs/opaque-handle-lifecycle.md
+            - examples/genesis-plan/TRANSLATION-NOTES.md
+          Grilling questions for reviewer:
+            - Does directory layout make sense for navigating the plan later?
+            - Frontmatter: only Goal 2 types? No forward references?
+            - Are gates explicitly represented as files (not just notes)?
+            - Could a junior dev produce consistent files from TRANSLATION-NOTES.md?
+        verification:
+          type:    manual
+          description: >
+            Human approval received: APPROVE-PRE-G4.
+            Do not proceed with translation until approved.
+        reversibility: yes
+        on_failure:    "Revise mini-specs or TRANSLATION-NOTES.md per human feedback."
+
+      - task_id:     T-4.2
+        block_type:  BUILD
+        title:       "Translate Goal 5 only (incremental — test before replicating)"
+        instructions: |
+          Following TRANSLATION-NOTES.md, translate Goal 5 into Cairn plan files:
+            examples/genesis-plan/goal-05-full-schema/goal.yaml
+            examples/genesis-plan/goal-05-full-schema/task-NN-*.md (per summary in REF-GENESIS#goal-5)
+            examples/genesis-plan/goal-05-full-schema/gate-05.md
+          Goal 5 tasks (~10-12): see REF-GENESIS#goal-5 for task summaries.
+          Translated tasks should have: clear instructions, command verifications,
+          brainstorm context references, reversibility flags.
+          Do NOT translate Goals 6-12 yet (amendment 4b: incremental translation).
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current examples/genesis-plan/goal-05-full-schema"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix task file structure or parsing errors."
+
+      - task_id:     T-4b
+        block_type:  VERIFY
+        title:       "Execute Goal 5 Task 1 via navigator — confirm translation works"
+        instructions: |
+          Using the navigator, get Goal 5 Task 1:
+            cairn plan current examples/genesis-plan/goal-05-full-schema
+          Verify the output:
+            - Task content is actionable (a fresh agent could execute it)
+            - Verification spec is concrete (not judgment-based)
+            - Brainstorm context links resolve
+          Do NOT actually execute the task. Just confirm the translation is correct.
+          If the output is unclear or incomplete, revise T-4.2 before continuing.
+          Extract translation-pattern-001.md: what worked, what needed adjustment.
+        verification:
+          type:          command
+          command:       "ls examples/genesis-plan/translation-pattern-001.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Revise Goal 5 translation. Update TRANSLATION-NOTES.md if pattern is wrong."
+
+      - task_id:     T-4.3
+        block_type:  BUILD
+        title:       "Translate Goal 6 (Validator)"
+        instructions: |
+          Using translation-pattern-001.md as reference, translate Goal 6.
+          See REF-GENESIS#goal-6 for task summaries (~11 tasks).
+          Create: examples/genesis-plan/goal-06-validator/
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current examples/genesis-plan/goal-06-validator"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix translation errors."
+
+      - task_id:     T-4.4
+        block_type:  BUILD
+        title:       "Translate Goal 7 (Staleness + Free Mode)"
+        instructions: |
+          Using the translation pattern, translate Goal 7.
+          See REF-GENESIS#goal-7 for summaries (~11 tasks).
+          Free Mode spec from T-4a-spec2 informs verification specs here.
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current examples/genesis-plan/goal-07-staleness"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix translation errors."
+
+      - task_id:     T-4.5
+        block_type:  BUILD
+        title:       "Translate Goal 8 (Defense 2 — Opaque Handles + Audit)"
+        instructions: |
+          Translate Goal 8. See REF-GENESIS#goal-8 for summaries (~8 tasks).
+          Handle lifecycle spec from T-4a-spec3 informs this translation.
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current examples/genesis-plan/goal-08-defense2"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix translation errors."
+
+      - task_id:     T-4.6
+        block_type:  BUILD
+        title:       "Translate Goal 9 (Visualization)"
+        instructions: |
+          Translate Goal 9. See REF-GENESIS#goal-9 for summaries (~7 tasks).
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current examples/genesis-plan/goal-09-visualization"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix translation errors."
+
+      - task_id:     T-4.7
+        block_type:  BUILD
+        title:       "Translate Goal 10 (Personas + Adapter)"
+        instructions: |
+          Translate Goal 10. See REF-GENESIS#goal-10 for summaries (~11 tasks).
+          Amendment 10a: cairn-maintainer deepened to v1.0 (v0.1 already exists).
+          Amendment 10b: role cards upgraded to full personas.
+          Amendment 10c: all persona scenarios re-run at Gate G10.
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current examples/genesis-plan/goal-10-personas"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix translation errors."
+
+      - task_id:     T-4.8
+        block_type:  BUILD
+        title:       "Translate Goal 11 (Self-Hosting Verification)"
+        instructions: |
+          Translate Goal 11. See REF-GENESIS#goal-11 for summaries (~7 tasks).
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current examples/genesis-plan/goal-11-self-hosting-verify"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix translation errors."
+
+      - task_id:     T-4.9
+        block_type:  BUILD
+        title:       "Translate Goal 12 (Documentation + Handoff)"
+        instructions: |
+          Translate Goal 12. See REF-GENESIS#goal-12 for summaries (~17 tasks).
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current examples/genesis-plan/goal-12-documentation"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix translation errors."
+
+      - task_id:     T-4.10
+        block_type:  BUILD
+        title:       "Build top-level genesis plan.yaml for examples/genesis-plan/"
+        instructions: |
+          Create examples/genesis-plan/plan.yaml referencing all goals
+          (Goals 1-4 as already-executed markers, Goals 5-12 as pending).
+          Create examples/genesis-plan/README.md explaining:
+            "Goals 1-4 were executed from the prose version (plan.yaml at repo root)
+             before Cairn could self-host. Goals 5-12 are navigated via Cairn itself."
+          After creation: cairn plan current examples/genesis-plan should
+          return Goal 5 Task 1 (since Goals 1-4 are marked complete).
+        verification:
+          type:          command
+          command:       "cargo run --bin cairn -- plan current examples/genesis-plan"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix plan.yaml structure."
+
+      - task_id:     T-4.11
+        block_type:  VERIFY
+        title:       "Translation verification script"
+        instructions: |
+          Write a minimal verification script (throwaway — Goal 6 builds the real validator):
+            - Parses every translated task file
+            - Verifies every frontmatter is valid
+            - Verifies every cross-reference resolves (goal-id references exist)
+            - Verifies every goal has at least one task and a gate
+            - Verifies examples/genesis-plan/plan.yaml references every goal directory
+          Script location: examples/genesis-plan/verify-translation.sh (or .rs)
+          Reports zero errors on the translated plan.
+          See REF-GENESIS#task-4.11 for approach.
+        verification:
+          type:          command
+          command:       "bash examples/genesis-plan/verify-translation.sh"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Fix translation errors that the script catches."
+
+      - task_id:     T-4c
+        block_type:  BUILD
+        title:       "Generate CAIRN.md for the project"
+        instructions: |
+          Create CAIRN.md at repo root. A fresh agent opening this project
+          after the self-hosting switch should be able to navigate without
+          re-reading plan.yaml.
+          Required sections:
+            What Cairn is (one paragraph, hypothesis stated)
+            The game mechanic:
+              - cairn block enter <block_id> [--tokens <n>]
+              - cairn block ask "<question>"
+              - cairn block complete <block_id> [--tokens <n>]
+              - cairn task verify
+              - cairn task halt / resolve
+              - cairn decide
+            Available plan commands: current, next, complete, metrics, compare
+            How to find the current task: cairn plan current
+            Where to find personas: personas/
+            Where to find the KB: .cairn/kb/
+          Goal 10 extends this with full adapter-specific detail.
+        verification:
+          type:          command
+          command:       "ls CAIRN.md"
+          expected_exit: 0
+        reversibility: yes
+        on_failure:    "Create CAIRN.md."
+
+      - task_id:     T-4.12
+        block_type:  BUILD
+        title:       "Commit Goal 4 work"
+        instructions: |
+          Commit with the structured message template.
+          Summary: "[BUILD-4.12] self-hosting: translate genesis plan, generate CAIRN.md"
+          WHY: self-hosting switch — agent now navigates via cairn plan current.
+          VERIFIED_BY: T-4.11 (verification script clean)
+          DEPENDS_ON: BUILD-3.8
+          NEXT: Goal 5 navigated via cairn plan current examples/genesis-plan
+          See REF-GENESIS#commit-message-template.
+        verification:
+          type:          command
+          command:       "git log --oneline | head -1"
+          expected_exit: 0
+        reversibility: hard
+        on_failure:    "Fix git state."
+
+    gates:
+      - gate_id:  GATE-G4
+        status:   open
+        title:    "Self-Hosting Verification (HIGHEST STAKES)"
+        criticality: >
+          This is the most critical gate in the plan. After this,
+          the agent navigates via cairn plan current for Goals 5-12.
+          A wrong translation cascades into every subsequent goal.
+        checklist:
+          - "cairn plan current examples/genesis-plan — returns Goal 5 Task 1"
+          - "Output is actionable — a fresh agent could execute it"
+          - "Spot-check: 2+ translated tasks per goal make sense"
+          - "examples/genesis-plan/README.md explains the transition"
+          - "verify-translation.sh exits 0"
+          - "CAIRN.md complete and cold-start readable"
+          - "All three mini-specs present in docs/specs/"
+          - "translation-pattern-001.md captured the lessons"
+        grilling_questions:
+          - "Is anything missing from the translation? Compare REF-GENESIS#goals-5-12."
+          - "Did agent add scope not in original? Did it drop scope?"
+          - "Are verifications deterministic? No judgment-based verifications."
+          - "Could a fresh agent pick up at Goal 5 Task 1 without reading plan.yaml?"
+        approval_format: |
+          APPROVE-G4: Self-hosting verified. Proceed via cairn plan current for all subsequent goals.
+          REVISE: <specific issue, with goal/task reference>
+          PAUSE: <reason>
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # G5 through G12 — Stubs (expand in Goal 4)
+  # ───────────────────────────────────────────────────────────────────────────
+
+  - goal_id:    G5
+    title:      "Goal 5: Full Schema + Hash Chain"
+    status:     stub
+    design_ref: "REF-GENESIS#goal-5"
+    purpose: >
+      Extend the minimal schema to all six node types and hash chain.
+      Add Requirement, Reference (extended), Artifact (subtypes), Observation.
+      Implement content hashing and manifest.
+    verifiable_outcome: >
+      All six node types defined, roundtrip tests pass, hash chain integrity
+      verified, manifest works correctly.
+    approximate_tasks: "10-12"
+    expand_in_goal:    G4
+    note: >
+      Translate into Cairn task files during Goal 4. Mini-spec for manifest
+      semantics (T-4a-spec1) informs implementation here.
+
+  - goal_id:    G6
+    title:      "Goal 6: Validator"
+    status:     stub
+    design_ref: "REF-GENESIS#goal-6"
+    purpose: >
+      Static validator that checks plan correctness before execution.
+      Catches: broken links, cycles, missing verifications, judgment-based
+      verifications, hash chain breaks, schema violations.
+    verifiable_outcome: >
+      Four invalid example plans fail with specific error types.
+      Two valid plans pass. cairn plan validate exits 0.
+    approximate_tasks: "11"
+    expand_in_goal:    G4
+
+  - goal_id:    G7
+    title:      "Goal 7: Staleness + Free Mode"
+    status:     stub
+    design_ref: "REF-GENESIS#goal-7"
+    purpose: >
+      Dependency change propagation. Staleness severity matrix.
+      cairn plan stale, cairn plan resolve, Free Mode auto-resolution,
+      time machine via event log replay.
+    verifiable_outcome: >
+      Staleness severity matrix implemented. cairn plan stale lists stale nodes.
+      Free Mode auto-resolves non-critical. Critical cannot be suppressed.
+    approximate_tasks: "11"
+    expand_in_goal:    G4
+    note: >
+      Mini-spec for Free Mode resolution (T-4a-spec2) informs implementation here.
+
+  - goal_id:    G8
+    title:      "Goal 8: Defense 2 — Opaque Handles + Cryptographic Audit Log"
+    status:     stub
+    design_ref: "REF-GENESIS#goal-8"
+    purpose: >
+      Navigator returns opaque handles. Every read_handle logged with artifact
+      hash at fetch time. Agent cannot reference content not provided by navigator.
+      cairn plan audit produces reconciliation report.
+    verifiable_outcome: >
+      Handles are first-class. Audit reconciles declared vs. actually-read deps.
+      Tampering with audit log detected.
+    approximate_tasks: "8"
+    expand_in_goal:    G4
+    note: >
+      Mini-spec for opaque handle lifecycle (T-4a-spec3) informs implementation here.
+
+  - goal_id:    G9
+    title:      "Goal 9: Visualization"
+    status:     stub
+    design_ref: "REF-GENESIS#goal-9"
+    purpose: >
+      cairn plan graph --format=mermaid produces valid Mermaid.
+      cairn plan inspect produces self-contained HTML with Cytoscape.js
+      interactive DAG, node inspection, status filtering, stale node highlighting.
+    verifiable_outcome: >
+      Mermaid output valid. inspect HTML opens in browser, shows DAG.
+    approximate_tasks: "7"
+    expand_in_goal:    G4
+
+  - goal_id:    G10
+    title:      "Goal 10: Personas + Claude Code Adapter"
+    status:     stub
+    design_ref: "REF-GENESIS#goal-10"
+    purpose: >
+      Full persona system. cairn new --agent=<agent> scaffolds a project with
+      CAIRN.md. plan-executor persona. cairn-maintainer deepened to v1.0.
+      All persona scenarios re-run against full system.
+    verifiable_outcome: >
+      cairn new test-project --agent=kiro produces working project.
+      All persona scenarios pass. cairn-maintainer v1.0 complete.
+    approximate_tasks: "11"
+    expand_in_goal:    G4
+    note: >
+      Amendment 10a: cairn-maintainer v0.1 exists, deepened here.
+      Amendment 10b: role cards → full personas upgrade.
+      Amendment 10c: all persona scenarios re-run.
+
+  - goal_id:    G11
+    title:      "Goal 11: Self-Hosting Verification"
+    status:     stub
+    design_ref: "REF-GENESIS#goal-11"
+    purpose: >
+      Prove Cairn works on its own genesis plan. Run full validator against
+      translated genesis plan. Run visualization. Everything passes.
+    verifiable_outcome: >
+      cairn plan validate examples/genesis-plan/ exits 0.
+      cairn plan inspect examples/genesis-plan/ produces valid HTML.
+    approximate_tasks: "7"
+    expand_in_goal:    G4
+
+  - goal_id:    G12
+    title:      "Goal 12: Documentation + Handoff"
+    status:     stub
+    design_ref: "REF-GENESIS#goal-12"
+    purpose: >
+      Ship all documentation. Write genesis journal honestly. Write context
+      letter for next maintainer. Tag v0.1.0.
+    verifiable_outcome: >
+      All documentation files exist and are internally consistent.
+      genesis journal honest. Context letter in two-section format.
+      Repo tagged v0.1.0.
+    approximate_tasks: "17"
+    expand_in_goal:    G4
+    note: >
+      Document list: see REF-GENESIS#goal-12 for the full list (~14 docs).
+      Includes README, Why-cairn, Quickstart, Plan-authoring-guide, SPEC,
+      DESIGN, ARCHITECTURE, AGENTS, CONTRIBUTING, ROADMAP, BACKLOG, CHANGELOG,
+      journal/000-genesis.md, journal/CONTEXT_LETTER-001.md.
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Planner notes
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# UNKNOWNS NAMED (spikes or decisions addressed):
+#   DECIDE-3.0: cairn block ask query algorithm → keyword search chosen
+#   T-4a-spec1/2/3: manifest semantics, free mode, handle lifecycle → DECIDE blocks
+#
+# FAIL FAST ORDER:
+#   G0 → G1 (scaffolding) → G2 (schema) → G3 (navigator) → G3.5 (A/B signal)
+#   Hypothesis tested at G3.5 before committing to Goals 5-12 (8 goals of work).
+#
+# INCREMENTAL BUILD STRATEGY:
+#   G3a builds core navigator. Gate G3a confirms it works. G4 can start here.
+#   G3b adds advanced features on top of confirmed G3a base.
+#   G3.5 runs first A/B test using G3b's full navigator.
+#   G4 translates Goals 5-12. From G5 onward, cairn plan current drives execution.
+#
+# REVIEW LOOPS ADDED BY PLANNER:
+#   T-2.6: ALIGNMENT-REVIEW — plan.yaml vs Goal 2 schema (after schema is built)
+#   VERIFY-3.9: BUG-SCAN — full navigator G3a+G3b (after all nav code written)
+#   DECIDE-3.b0: block-ask-spec.md — written before T-3b builds cairn block ask
+#   T-4b: Translation proof — execute Goal 5 Task 1 before replicating pattern
+#   GATE-G4-PRE: Design review — mini-specs + translation design before mass translation
+#
+# SCHEMA CONSISTENCY:
+#   All verification fields use: type: command + expected_exit (not type: file_exists + paths)
+#   GATE-G4-PRE mid-goal gate uses block_type: GATE (valid enum value)
+#   T-3f changed from BRAINSTORM (human-required) to RESEARCH (autonomous)
+#   T-3.5.5 protocol content moved into instructions (no non-standard fields)
+#   T-2.6 alignment review will confirm plan.yaml conforms to Goal 2 schema
+#
+# DOCUMENTATION CHECKPOINTS:
+#   T-4c: CAIRN.md at Goal 4 (not deferred to Goal 10)
+#   TRANSLATION-NOTES.md at Goal 4 (records what worked)
+#   translation-pattern-001.md at Goal 4 (reusable pattern)
+#
+# KB ENTRIES (reusable research, in .cairn/kb/):
+#   tpm-practices-001.md — TPM best practices, planner tenets, block patterns
+#
+# ─────────────────────────────────────────────────────────────────────────────

@@ -13,6 +13,15 @@
 #   4. Goals 5-12 are stubs — Kiro expands them in Goal 4 once the navigator
 #      is built. Use design_ref to query details via REF-GENESIS.
 #
+# PERSONA BOOTSTRAP:
+#   cairn block enter (built in G3b, task T-3b) delivers role cards automatically.
+#   Before T-3b is complete, enter block personas manually:
+#     DECIDE / GATE blocks  → read personas/cairn-maintainer.md role card
+#     BRAINSTORM blocks     → read personas/plan-author.md role card
+#     PLAN blocks           → read personas/planner.md role card
+#   BUILD and VERIFY blocks need no persona.
+#   Each persona's frontmatter lists its block_types for reference.
+#
 # AGENT COMPATIBILITY:
 #   target_agent: any  (Kiro, Claude Code, Cursor, or equivalent)
 #   All formats: plain YAML and markdown. No platform-specific instructions.

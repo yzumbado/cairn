@@ -25,6 +25,11 @@ pub enum PlanCommands {
         /// Path to the plan directory
         plan_dir: PathBuf,
     },
+    /// Show metrics from the event log
+    Metrics {
+        /// Path to the plan directory
+        plan_dir: PathBuf,
+    },
 }
 
 impl PlanCommands {
@@ -33,6 +38,7 @@ impl PlanCommands {
             Self::Current { plan_dir } => run_current(&plan_dir),
             Self::Next { plan_dir } => run_next(&plan_dir),
             Self::Complete { plan_dir } => run_complete(&plan_dir),
+            Self::Metrics { plan_dir } => run_metrics(&plan_dir),
         }
     }
 }
@@ -240,4 +246,83 @@ fn run_complete(plan_dir: &Path) -> Result<()> {
             std::process::exit(1);
         }
     }
+}
+
+fn run_metrics(plan_dir: &Path) -> Result<()> {
+    let log = open_event_log(plan_dir)?;
+    let events = log.replay()?;
+
+    if events.is_empty() {
+        println!("No events recorded yet.");
+        return Ok(());
+    }
+
+    let first_ts = events.first().map(|e| e.timestamp);
+    let last_ts = events.last().map(|e| e.timestamp);
+
+    let mut blocks_completed = 0u64;
+    let mut context_queries = 0u64;
+    let mut token_deltas: Vec<u64> = Vec::new();
+    let mut task_halts = 0u64;
+    let mut gate_approvals = 0u64;
+    let mut verify_pass_first = 0u64;
+    let mut verify_total = 0u64;
+    let mut verified_tasks: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    for event in &events {
+        match &event.payload {
+            EventPayload::BlockCompleted { delta, .. } => {
+                blocks_completed += 1;
+                if let Some(d) = delta {
+                    token_deltas.push(*d);
+                }
+            }
+            EventPayload::ContextQueried { .. } => context_queries += 1,
+            EventPayload::TaskHalted { .. } => task_halts += 1,
+            EventPayload::GateApproved { .. } => gate_approvals += 1,
+            EventPayload::TaskVerified { task_id, result } => {
+                verify_total += 1;
+                if matches!(result, VerificationResult::Pass) && !verified_tasks.contains(task_id) {
+                    verify_pass_first += 1;
+                }
+                verified_tasks.insert(task_id.clone());
+            }
+            _ => {}
+        }
+    }
+
+    let duration = match (first_ts, last_ts) {
+        (Some(f), Some(l)) => {
+            let dur = l - f;
+            format!("{}m {}s", dur.num_minutes(), dur.num_seconds() % 60)
+        }
+        _ => "N/A".to_string(),
+    };
+
+    let avg_delta = if token_deltas.is_empty() {
+        "N/A".to_string()
+    } else {
+        let sum: u64 = token_deltas.iter().sum();
+        format!("{}", sum / token_deltas.len() as u64)
+    };
+
+    let first_pass_rate = if verify_total > 0 {
+        format!(
+            "{:.0}%",
+            (verify_pass_first as f64 / verify_total as f64) * 100.0
+        )
+    } else {
+        "N/A".to_string()
+    };
+
+    println!("═══ PLAN METRICS ═══");
+    println!("Duration:                {}", duration);
+    println!("Blocks completed:        {}", blocks_completed);
+    println!("Context queries made:    {}", context_queries);
+    println!("Token delta (avg/block): {}", avg_delta);
+    println!("Verify first-pass rate:  {}", first_pass_rate);
+    println!("Task halts:              {}", task_halts);
+    println!("Human interventions:     {}", gate_approvals);
+
+    Ok(())
 }

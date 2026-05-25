@@ -82,7 +82,7 @@ goals:
 
   - goal_id:    G0
     title:      "Gate G0 — Pre-Plan Verification"
-    status:     pending
+    status:     complete
     purpose: >
       Confirm that the five pre-plan artifacts are complete, coherent, and
       pass the cold-start standard before any code is written. This goal has
@@ -92,8 +92,10 @@ goals:
       instance with no prior context.
     tasks: []
     gates:
-      - gate_id: GATE-G0
-        status:  open
+      - gate_id:  GATE-G0
+        status:   approved
+        approved: "2026-05-25"
+        approved_by: "Yoel Zumbado (APPROVE-AMENDMENTS-001)"
         cold_start_checklist:
           - "METRICS.md: numeric success criteria defined, thresholds present"
           - "CONSTRAINTS.md: v0 limitations explicit, no surprises during execution"
@@ -722,76 +724,6 @@ goals:
           expected_exit: 0
         reversibility: yes
         on_failure:    "Fix next task lookup logic."
-
-      - task_id:     T-3b
-        block_type:  BUILD
-        title:       "Implement cairn block enter / ask / complete"
-        instructions: |
-          Add to PlanCommands (or a new BlockCommands subcommand group):
-            cairn block enter <block_id> [--tokens <n>]
-              — appends BlockEntered event, prints role card for block type
-                (loads from .cairn/templates/ or persona file)
-            cairn block ask "<question>"
-              — keyword search across: events.log, .cairn/brainstorms/, .cairn/kb/
-                returns most relevant match + source reference
-                appends ContextQueried event
-                read-only: never mutates plan state
-                v0 algorithm: keyword/substring search (DECIDE-3.0)
-            cairn block complete <block_id> [--tokens <n>]
-              — appends BlockCompleted event with token delta
-                if block is EXPERIMENT: runs debrief protocol before closing
-        verification:
-          type:          command
-          command:       "cargo build --workspace"
-          expected_exit: 0
-        reversibility: yes
-        on_failure:    "Fix command implementation."
-
-      - task_id:     T-3c
-        block_type:  BUILD
-        title:       "Implement cairn task halt / resolve and cairn decide"
-        instructions: |
-          cairn task halt --question "<text>" [--blocker]
-            — sets task status to Blocked
-            — appends TaskHalted event
-            — cairn plan current surfaces the question when task is blocked
-          cairn task resolve --answer "<text>"
-            — stores answer as resolution artifact attached to task
-            — appends TaskResolved event
-            — unblocks task
-          cairn decide --task <id> --options <A,B,C> --chose <A> --because "<reason>"
-            — appends DecisionRecorded event
-            — decision is permanently queryable via cairn block ask
-          Migrate DECISION-3.0.md into the event log via cairn decide
-          once this command is implemented.
-        verification:
-          type:          command
-          command:       "cargo build --workspace"
-          expected_exit: 0
-        reversibility: yes
-        on_failure:    "Fix command implementation."
-
-      - task_id:     T-3d
-        block_type:  BUILD
-        title:       "Implement cairn plan metrics"
-        instructions: |
-          cairn plan metrics --summarize
-          Reads event log, computes and prints:
-            Duration (first event to last event timestamp)
-            Blocks completed (BlockCompleted events)
-            Context queries made (ContextQueried events)
-            Token delta per block (avg of all BlockCompleted deltas)
-            Verify first-pass rate (TaskVerified pass on first attempt / total)
-            Task halts (TaskHalted events)
-            Human interventions (GateApproved events)
-          No separate metrics system. Event log is the only source.
-          These are the primary measurements from METRICS.md.
-        verification:
-          type:          command
-          command:       "cargo build --workspace"
-          expected_exit: 0
-        reversibility: yes
-        on_failure:    "Fix event log parsing."
 
       - task_id:     T-3.7a
         block_type:  VERIFY

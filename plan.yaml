@@ -199,6 +199,27 @@ goals:
             NOTICE (Apache-2.0 attribution, see REF-GENESIS#task-1.4)
           Verify LICENSE file exists. If missing, halt and ask user for it.
           Run: git init (if .git/ absent). Do not commit yet.
+          Create .cairn/kb/rust-conventions-001.md. This KB entry records
+          Cairn-specific Rust conventions that clippy and rustfmt do not
+          enforce. Required sections:
+            Error handling: anyhow::Result in CLI (goal-cli), thiserror in
+              library (goal-core). Never use unwrap() or expect() in
+              non-test code — use ? with context().
+            Miette diagnostics: all user-facing errors use miette::Diagnostic.
+              Provide source spans and help text. "An error occurred" is not
+              a diagnostic.
+            Event payloads: all EventPayload variants must derive
+              Serialize + Deserialize. No payload field may be unserializable.
+            Module boundaries: domain types in goal-core, CLI parsing in
+              goal-cli, external integrations in goal-adapters. No domain
+              logic in goal-cli/src/main.rs.
+            Test patterns: unit tests in the same file (#[cfg(test)]),
+              integration tests in crates/<name>/tests/, CLI tests use
+              assert_cmd, property tests use proptest, temp dirs use tempfile.
+            YAML plan files: serde field names match plan.yaml keys exactly.
+              Use #[serde(rename_all = "snake_case")] at struct level.
+          Use YAML frontmatter + markdown body format (same as
+          tpm-practices-001.md). kb_id: rust-conventions-001.
         verification:
           type:          command
           command:       "cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && ls LICENSE"
@@ -363,11 +384,25 @@ goals:
         block_type:  BUILD
         title:       "Create artifact templates (block interface contracts)"
         instructions: |
-          Create .cairn/templates/ directory. Create three template files
+          Create .cairn/templates/ directory. Create template files
           defining minimum required fields per artifact type:
             .cairn/templates/brainstorm.md — required: hypothesis, brief, decisions, open_questions
             .cairn/templates/knowledge_base.md — required: topic, version, findings, open_questions
             .cairn/templates/observation.md — required: condition, metrics, notes
+            .cairn/templates/commit.md — the required commit message format:
+              [BLOCK_TYPE-ID] short imperative summary (≤72 chars)
+              (blank line)
+              WHY: 1-3 sentences on intent
+              (blank line)
+              CONSIDERED:
+                - Alternative A: rejected because ...
+              (blank line)
+              VERIFIED_BY: <task ID or N/A>
+              DEPENDS_ON: <prior block IDs whose outputs were consumed>
+              INVALIDATES: <prior assumptions superseded, or NONE>
+              NEXT: <what this enables or what happens next>
+              (blank line)
+              Co-Authored-By: <agent> <noreply@anthropic.com>
           Each template is a markdown file with YAML frontmatter showing required fields
           and inline comments explaining each field's purpose.
           These templates are what FORMAT-CHECK blocks validate against.
@@ -379,7 +414,7 @@ goals:
             EXPERIMENT → FORMAT-CHECK → DECIDE
         verification:
           type:          command
-          command:       "ls .cairn/templates/brainstorm.md && ls .cairn/templates/knowledge_base.md && ls .cairn/templates/observation.md && ls .cairn/templates/transitions.md"
+          command:       "ls .cairn/templates/brainstorm.md && ls .cairn/templates/knowledge_base.md && ls .cairn/templates/observation.md && ls .cairn/templates/commit.md && ls .cairn/templates/transitions.md"
           expected_exit: 0
         reversibility: yes
         on_failure:    "Create missing template files."
@@ -466,11 +501,32 @@ goals:
         reversibility: yes
         on_failure:    "Fix parse failures. Check YAML syntax."
 
+      - task_id:     VERIFY-2.5-pre
+        block_type:  VERIFY
+        pattern:     commit_check
+        title:       "COMMIT-CHECK: draft Goal 2 commit message"
+        instructions: |
+          Draft the commit message for T-2.5 (Goal 2 work). Validate it
+          against .cairn/templates/commit.md before committing.
+          Check: summary ≤ 72 chars, WHY present, CONSIDERED present with
+          at least one alternative, VERIFIED_BY references a real task ID,
+          DEPENDS_ON references a real prior commit, NEXT is specific.
+          "No issues found" is a valid output — commit if clean.
+          If issues found: revise draft, re-check, then proceed to T-2.5.
+        verification:
+          type:    manual
+          description: >
+            Report: "Commit message conforms — no issues" OR list specific
+            violations with the template field that failed.
+        reversibility: yes
+        on_failure:    "Revise the draft commit message. Re-run this check."
+
       - task_id:     T-2.5
         block_type:  BUILD
         title:       "Commit Goal 2 work"
         instructions: |
           Commit all changes with the structured message template.
+          Load .cairn/templates/commit.md for the required format.
           Summary line: "[BUILD-2.5] schema: define minimal plan grammar + extensions"
           WHY: mention the base types plus the eight amendment additions.
           CONSIDERED: mention full schema vs minimal (full blocks Goal 5),
@@ -478,7 +534,6 @@ goals:
           VERIFIED_BY: VERIFY-2.3
           DEPENDS_ON: BUILD-1.6
           NEXT: Goal 3 — minimal navigator with event log
-          See REF-GENESIS#commit-message-template for exact format.
         verification:
           type:          command
           command:       "git log --oneline | head -1"
@@ -519,10 +574,11 @@ goals:
           - "cargo doc --workspace --no-deps — documentation builds"
           - "All eight block types in BlockType enum"
           - "BrainstormArtifact, KbEntry, ExperimentProtocol, RoleCard types defined"
-          - "Artifact templates exist in .cairn/templates/"
+          - "Artifact templates exist in .cairn/templates/ including commit.md"
           - "T-2.6 alignment review presented — issues addressed or noted"
           - "minimal example plan parses successfully"
           - "Parser uses miette (not unwrap) for error messages"
+          - "BUG-SCAN against .cairn/kb/rust-conventions-001.md — no open issues"
         grilling_questions:
           - "Can a fresh agent author a valid plan.yaml from looking at the example?"
           - "Does the YAML format feel natural to write by hand?"
@@ -749,6 +805,21 @@ goals:
         reversibility: yes
         on_failure:    "Fix failing tests. Do not skip them."
 
+      - task_id:     VERIFY-3.8a-pre
+        block_type:  VERIFY
+        pattern:     commit_check
+        title:       "COMMIT-CHECK: draft G3a commit message"
+        instructions: |
+          Draft the commit message for T-3.8a. Validate against
+          .cairn/templates/commit.md before committing.
+          "No issues found" is a valid output — commit if clean.
+        verification:
+          type:    manual
+          description: >
+            Report: "Commit message conforms — no issues" OR list violations.
+        reversibility: yes
+        on_failure:    "Revise draft. Re-check."
+
       - task_id:     T-3.8a
         block_type:  BUILD
         title:       "Commit G3a — core navigator"
@@ -788,6 +859,7 @@ goals:
           - "Corrupt one event line — verify_chain() detects and reports the break"
           - "cairn plan current (directory with no plan.yaml) — errors gracefully"
           - "git log — commit message follows the template exactly"
+          - "BUG-SCAN against .cairn/kb/rust-conventions-001.md — no open issues"
         approval_format: |
           APPROVE-G3a: core navigator works, proceed to G3b
           REVISE: <specific issue>
@@ -1024,6 +1096,21 @@ goals:
         reversibility: yes
         on_failure:    "Create both files. Run and record scenario results."
 
+      - task_id:     VERIFY-3.8b-pre
+        block_type:  VERIFY
+        pattern:     commit_check
+        title:       "COMMIT-CHECK: draft G3b commit message"
+        instructions: |
+          Draft the commit message for T-3.8b. Validate against
+          .cairn/templates/commit.md before committing.
+          "No issues found" is a valid output — commit if clean.
+        verification:
+          type:    manual
+          description: >
+            Report: "Commit message conforms — no issues" OR list violations.
+        reversibility: yes
+        on_failure:    "Revise draft. Re-check."
+
       - task_id:     T-3.8b
         block_type:  BUILD
         title:       "Commit G3b — advanced navigator"
@@ -1061,6 +1148,7 @@ goals:
           - "plan-executor scenarios: all 4 pass, results recorded in scenario file"
           - "DECISION-3.0.md and DECISION-3.b0.md migrated to event log via cairn decide"
           - "git log — two commits visible: G3a and G3b"
+          - "BUG-SCAN against .cairn/kb/rust-conventions-001.md — no open issues"
         approval_format: |
           APPROVE-G3b: advanced navigator complete, proceed to G3.5
           REVISE: <specific issue>
@@ -1565,6 +1653,21 @@ goals:
           expected_exit: 0
         reversibility: yes
         on_failure:    "Create CAIRN.md and clean up README.md execution section."
+
+      - task_id:     VERIFY-4.12-pre
+        block_type:  VERIFY
+        pattern:     commit_check
+        title:       "COMMIT-CHECK: draft Goal 4 commit message"
+        instructions: |
+          Draft the commit message for T-4.12. Validate against
+          .cairn/templates/commit.md before committing.
+          "No issues found" is a valid output — commit if clean.
+        verification:
+          type:    manual
+          description: >
+            Report: "Commit message conforms — no issues" OR list violations.
+        reversibility: yes
+        on_failure:    "Revise draft. Re-check."
 
       - task_id:     T-4.12
         block_type:  BUILD

@@ -115,11 +115,26 @@ For each build cluster, you add:
 - An alignment-review if the artifact implements a significant design
   decision
 - A bug-scan for code artifacts (can repeat — it's cheap)
+- A code-review against the project conventions KB at goal boundaries
+  (not every task — at gates, after major build clusters)
+- A commit-check (VERIFY block) before every git commit task — the
+  agent drafts the message, enters a VERIFY block with only the draft
+  and .cairn/templates/commit.md as input, reports pass/fail, then
+  commits. Block boundary enforces isolation; result is logged.
 - A doc-sync at the end of the cluster
 
 You are not trying to add process for its own sake. Every review block
 you add should have a clear answer to: what specific failure mode does
 this catch?
+
+For commit-check: catches malformed commit messages before they enter
+the provenance record. Commit messages are Cairn artifacts — a broken
+message breaks the traceability chain for every agent that comes after.
+
+For code-review at gates: catches project-specific convention violations
+that clippy and rustfmt do not enforce. The deterministic layer runs
+first (cargo fmt, cargo clippy). The code-review runs after, against the
+conventions KB, at gate boundaries only.
 
 ---
 

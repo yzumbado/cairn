@@ -232,6 +232,39 @@ output:     updated documentation artifacts
 checkpoint: "<when this runs in the plan — after milestone, not at end>"
 ```
 
+### COMMIT-CHECK (subtype of VERIFY)
+```yaml
+block_type: VERIFY
+pattern:    commit_check
+input:      "<draft commit message>"
+against:    ".cairn/templates/commit.md"
+output:     pass / fail + issues list
+valid_outputs:
+  - "Conforms. No issues."
+  - "Does not conform. Issues: [list]"
+runs:       before every git commit task
+isolation:  block boundary enforces context — same agent enters VERIFY
+            role with only the draft message and template as input.
+            This is not agent self-review mid-task; it is a structured
+            block with defined input/output and a logged result.
+```
+
+### CODE-REVIEW (subtype of VERIFY)
+```yaml
+block_type: VERIFY
+pattern:    code_review
+input:      "<code artifact or module to review>"
+against:    ".cairn/kb/rust-conventions-001.md (or relevant conventions KB)"
+output:     issues found (may be empty) + severity
+valid_outputs:
+  - "No issues found."
+  - "Issues found: [list with severity]"
+runs:       at gate checklists after major build clusters
+note:       deterministic layer (clippy, rustfmt) runs first.
+            CODE-REVIEW checks project-specific conventions that
+            automated tools do not enforce.
+```
+
 ### BLOCK TRANSITION (FORMAT-CHECK between blocks)
 ```yaml
 # Required transitions — FORMAT-CHECK block validates artifact before next block starts

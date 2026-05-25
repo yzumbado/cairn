@@ -65,21 +65,17 @@ fn arb_goal() -> impl Strategy<Value = Goal> {
 }
 
 fn arb_plan() -> impl Strategy<Value = Plan> {
-    (
-        "[a-z-]{1,10}",
-        proptest::collection::vec(arb_goal(), 1..3),
-    )
-        .prop_map(|(id, goals)| Plan {
-            plan_id: id,
-            plan_version: "0.1.0".to_string(),
-            status: PlanStatus::ReadyForExecution,
-            target_agent: "any".to_string(),
-            authored_by: "test".to_string(),
-            authored_date: "2026-01-01".to_string(),
-            license: "Apache-2.0".to_string(),
-            hypothesis: "Testing".to_string(),
-            goals,
-        })
+    ("[a-z-]{1,10}", proptest::collection::vec(arb_goal(), 1..3)).prop_map(|(id, goals)| Plan {
+        plan_id: id,
+        plan_version: "0.1.0".to_string(),
+        status: PlanStatus::ReadyForExecution,
+        target_agent: "any".to_string(),
+        authored_by: "test".to_string(),
+        authored_date: "2026-01-01".to_string(),
+        license: "Apache-2.0".to_string(),
+        hypothesis: "Testing".to_string(),
+        goals,
+    })
 }
 
 proptest! {

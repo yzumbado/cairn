@@ -13,19 +13,57 @@ pub enum VerificationResult {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case", tag = "type")]
 pub enum EventPayload {
-    PlanInitialized { plan_id: String },
-    TaskStarted { task_id: String },
-    TaskCompleted { task_id: String },
-    TaskFailed { task_id: String, reason: String },
-    GateOpened { gate_id: String },
-    GateApproved { gate_id: String },
-    BlockEntered { block_id: String, tokens_start: Option<u64> },
-    ContextQueried { query: String, result_ref: String },
-    BlockCompleted { block_id: String, tokens_end: Option<u64>, delta: Option<u64> },
-    TaskHalted { task_id: String, question: String, is_blocker: bool },
-    TaskResolved { task_id: String, answer: String },
-    TaskVerified { task_id: String, result: VerificationResult },
-    DecisionRecorded { task_id: String, options: Vec<String>, chose: String, because: String },
+    PlanInitialized {
+        plan_id: String,
+    },
+    TaskStarted {
+        task_id: String,
+    },
+    TaskCompleted {
+        task_id: String,
+    },
+    TaskFailed {
+        task_id: String,
+        reason: String,
+    },
+    GateOpened {
+        gate_id: String,
+    },
+    GateApproved {
+        gate_id: String,
+    },
+    BlockEntered {
+        block_id: String,
+        tokens_start: Option<u64>,
+    },
+    ContextQueried {
+        query: String,
+        result_ref: String,
+    },
+    BlockCompleted {
+        block_id: String,
+        tokens_end: Option<u64>,
+        delta: Option<u64>,
+    },
+    TaskHalted {
+        task_id: String,
+        question: String,
+        is_blocker: bool,
+    },
+    TaskResolved {
+        task_id: String,
+        answer: String,
+    },
+    TaskVerified {
+        task_id: String,
+        result: VerificationResult,
+    },
+    DecisionRecorded {
+        task_id: String,
+        options: Vec<String>,
+        chose: String,
+        because: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -37,8 +75,15 @@ pub struct Event {
 }
 
 impl Event {
+    /// Compute SHA-256 hash of this event's JSON representation.
+    /// Infallible: all Event fields derive Serialize, so serialization cannot fail.
     pub fn hash(&self) -> String {
-        let json = serde_json::to_string(self).expect("Event must be serializable");
+        // Safety: Event and all its fields derive Serialize. This cannot fail
+        // unless serde_json itself is broken, which would be a library bug.
+        let json = serde_json::to_string(self).unwrap_or_else(|_| {
+            // Fallback: hash the debug representation if JSON somehow fails
+            format!("{:?}", self)
+        });
         let digest = Sha256::digest(json.as_bytes());
         format!("{:x}", digest)
     }

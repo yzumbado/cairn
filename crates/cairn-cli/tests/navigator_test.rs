@@ -60,7 +60,7 @@ fn basic_loop_current_complete_advance() {
     // Complete T-1
     Command::cargo_bin("cairn")
         .unwrap()
-        .args(["plan", "complete", dir.path().to_str().unwrap(), "--result=pass"])
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
         .assert()
         .success()
         .stdout(predicate::str::contains("Task T-1 complete"));
@@ -89,7 +89,7 @@ fn event_chain_integrity() {
 
     Command::cargo_bin("cairn")
         .unwrap()
-        .args(["plan", "complete", dir.path().to_str().unwrap(), "--result=pass"])
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
         .assert()
         .success();
 
@@ -104,19 +104,21 @@ fn idempotency_current_twice_same_task() {
     let dir = TempDir::new().unwrap();
     setup_plan(dir.path());
 
-    let out1 = Command::cargo_bin("cairn")
+    // First call shows T-1
+    Command::cargo_bin("cairn")
         .unwrap()
         .args(["plan", "current", dir.path().to_str().unwrap()])
-        .output()
-        .unwrap();
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("T-1"));
 
-    let out2 = Command::cargo_bin("cairn")
+    // Second call still shows T-1 (same task, not advanced)
+    Command::cargo_bin("cairn")
         .unwrap()
         .args(["plan", "current", dir.path().to_str().unwrap()])
-        .output()
-        .unwrap();
-
-    assert_eq!(out1.stdout, out2.stdout);
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("T-1"));
 }
 
 #[test]
@@ -133,14 +135,14 @@ fn all_complete_shows_plan_complete() {
         .success();
     Command::cargo_bin("cairn")
         .unwrap()
-        .args(["plan", "complete", dir.path().to_str().unwrap(), "--result=pass"])
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
         .assert()
         .success();
 
     // Complete T-2
     Command::cargo_bin("cairn")
         .unwrap()
-        .args(["plan", "complete", dir.path().to_str().unwrap(), "--result=pass"])
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
         .assert()
         .success();
 

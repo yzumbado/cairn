@@ -884,6 +884,12 @@ goals:
           APPROVE-G3a: core navigator works, proceed to G3b
           REVISE: <specific issue>
           PAUSE: <reason>
+        execution_note: |
+          APPROVED 2026-05-25. Human-initiated deep code review conducted
+          post-approval. Found 4 critical, 4 medium, 2 low issues. Critical
+          fixes applied before G3b start. Findings recorded in
+          .cairn/kb/code-review-001.md. Recommendation: add lightweight
+          code review task after BUILD-heavy goals in future plans.
 
   # ───────────────────────────────────────────────────────────────────────────
   # G3b — Advanced Navigator (built on confirmed G3a base)

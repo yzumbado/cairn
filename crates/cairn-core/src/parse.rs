@@ -33,12 +33,16 @@ pub fn parse_doc<T: DeserializeOwned>(content: &str) -> Result<ParsedDoc<T>> {
     let after_first = &trimmed[3..];
     let after_first = after_first.strip_prefix('\n').unwrap_or(after_first);
 
-    let closing = after_first.find("\n---").context("No closing '---' delimiter found")?;
+    let closing = after_first
+        .find("\n---")
+        .context("No closing '---' delimiter found")?;
 
     let yaml_content = &after_first[..closing];
     let body_start = closing + 4; // skip "\n---"
     let body = if body_start < after_first.len() {
-        after_first[body_start..].strip_prefix('\n').unwrap_or(&after_first[body_start..])
+        after_first[body_start..]
+            .strip_prefix('\n')
+            .unwrap_or(&after_first[body_start..])
     } else {
         ""
     };

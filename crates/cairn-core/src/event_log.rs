@@ -100,7 +100,13 @@ fn uuid_v4() -> String {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    format!("{:032x}", nanos)
+    let random: u64 = {
+        // Simple entropy from memory address + nanos
+        let stack_var = 0u8;
+        let addr = &stack_var as *const u8 as u64;
+        addr.wrapping_mul(nanos as u64).wrapping_add(nanos as u64)
+    };
+    format!("{:016x}{:016x}", nanos as u64, random)
 }
 
 #[cfg(test)]

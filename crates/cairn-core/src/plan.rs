@@ -45,17 +45,9 @@ pub enum Reversibility {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Verification {
-    Command {
-        command: String,
-        expected_exit: i32,
-    },
-    FileExists {
-        path: String,
-    },
-    FileContains {
-        path: String,
-        content: String,
-    },
+    Command { command: String, expected_exit: i32 },
+    FileExists { path: String },
+    FileContains { path: String, content: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -6,7 +6,11 @@ use clap::{Parser, Subcommand};
 use commands::plan::PlanCommands;
 
 #[derive(Parser)]
-#[command(name = "cairn", version = "0.1.0", about = "The developer environment for agents")]
+#[command(
+    name = "cairn",
+    version = "0.1.0",
+    about = "The developer environment for agents"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,

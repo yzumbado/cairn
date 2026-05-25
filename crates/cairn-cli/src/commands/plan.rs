@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::Subcommand;
@@ -20,16 +20,10 @@ pub enum PlanCommands {
         /// Path to the plan directory
         plan_dir: PathBuf,
     },
-    /// Mark the current task as complete
+    /// Mark the current task as complete (runs tool-enforced verification)
     Complete {
         /// Path to the plan directory
         plan_dir: PathBuf,
-        /// Verification result (pass or fail)
-        #[arg(long)]
-        result: String,
-        /// Optional notes
-        #[arg(long)]
-        notes: Option<String>,
     },
 }
 
@@ -38,30 +32,25 @@ impl PlanCommands {
         match self {
             Self::Current { plan_dir } => run_current(&plan_dir),
             Self::Next { plan_dir } => run_next(&plan_dir),
-            Self::Complete {
-                plan_dir,
-                result,
-                notes,
-            } => run_complete(&plan_dir, &result, notes.as_deref()),
+            Self::Complete { plan_dir } => run_complete(&plan_dir),
         }
     }
 }
 
-fn load_plan(plan_dir: &PathBuf) -> Result<Plan> {
+fn load_plan(plan_dir: &Path) -> Result<Plan> {
     let plan_path = plan_dir.join("plan.yaml");
     let content = std::fs::read_to_string(&plan_path)
         .with_context(|| format!("Failed to read {}", plan_path.display()))?;
-    let plan: Plan =
-        serde_yaml::from_str(&content).with_context(|| "Failed to parse plan.yaml")?;
+    let plan: Plan = serde_yaml::from_str(&content).with_context(|| "Failed to parse plan.yaml")?;
     Ok(plan)
 }
 
-fn open_event_log(plan_dir: &PathBuf) -> Result<EventLog> {
+fn open_event_log(plan_dir: &Path) -> Result<EventLog> {
     let log_path = plan_dir.join(".cairn").join("events.log");
     EventLog::open(&log_path)
 }
 
-fn run_current(plan_dir: &PathBuf) -> Result<()> {
+fn run_current(plan_dir: &Path) -> Result<()> {
     let plan = load_plan(plan_dir)?;
     let mut log = open_event_log(plan_dir)?;
     let events = log.replay()?;
@@ -85,11 +74,22 @@ fn run_current(plan_dir: &PathBuf) -> Result<()> {
                 .find(|t| &t.task_id == task_id)
                 .context("Current task not found in plan")?;
 
+            // Emit TaskStarted if this is the first time presenting this task
+            let node_status = &graph.graph[graph.task_index[task_id]].status;
+            if *node_status == cairn_core::plan::TaskStatus::Pending {
+                log.append(EventPayload::TaskStarted {
+                    task_id: task_id.clone(),
+                })?;
+            }
+
             println!("═══ CURRENT TASK ═══");
             println!("Task:          {}", task.task_id);
             println!("Title:         {}", task.title);
             println!("Block type:    {:?}", task.block_type);
-            println!("Status:        {:?}", graph.graph[graph.task_index[task_id]].status);
+            println!(
+                "Status:        {:?}",
+                graph.graph[graph.task_index[task_id]].status
+            );
             println!();
             println!("─── Instructions ───");
             println!("{}", task.instructions.trim());
@@ -110,7 +110,7 @@ fn run_current(plan_dir: &PathBuf) -> Result<()> {
     Ok(())
 }
 
-fn run_next(plan_dir: &PathBuf) -> Result<()> {
+fn run_next(plan_dir: &Path) -> Result<()> {
     let plan = load_plan(plan_dir)?;
     let log = open_event_log(plan_dir)?;
     let events = log.replay()?;
@@ -119,9 +119,10 @@ fn run_next(plan_dir: &PathBuf) -> Result<()> {
     // Find the task after current
     let all_tasks: Vec<_> = plan.goals.iter().flat_map(|g| &g.tasks).collect();
 
-    let current_idx = graph.current_task.as_ref().and_then(|current_id| {
-        all_tasks.iter().position(|t| &t.task_id == current_id)
-    });
+    let current_idx = graph
+        .current_task
+        .as_ref()
+        .and_then(|current_id| all_tasks.iter().position(|t| &t.task_id == current_id));
 
     let next_task = current_idx.and_then(|idx| all_tasks.get(idx + 1));
 
@@ -139,7 +140,7 @@ fn run_next(plan_dir: &PathBuf) -> Result<()> {
     Ok(())
 }
 
-fn run_complete(plan_dir: &PathBuf, _result: &str, _notes: Option<&str>) -> Result<()> {
+fn run_complete(plan_dir: &Path) -> Result<()> {
     let plan = load_plan(plan_dir)?;
     let mut log = open_event_log(plan_dir)?;
     let events = log.replay()?;

@@ -1,3 +1,6 @@
+pub mod parse;
+pub mod plan;
+
 #[cfg(test)]
 mod tests {
     #[test]

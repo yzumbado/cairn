@@ -1,0 +1,32 @@
+plan_id: minimal-example
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: "Cairn"
+authored_date: "2026-05-25"
+license: Apache-2.0
+hypothesis: "A minimal plan can be parsed by the schema."
+goals:
+  - goal_id: G1
+    title: "Hello World"
+    status: ready_for_execution
+    purpose: "Create a hello.txt file to prove the plan works."
+    verifiable_outcome: "hello.txt exists with content 'Hello, Cairn!'"
+    tasks:
+      - task_id: T-1.1
+        block_type: build
+        title: "Create hello.txt"
+        instructions: |
+          Create a file named hello.txt with the content "Hello, Cairn!"
+        verification:
+          type: file_contains
+          path: hello.txt
+          content: "Hello, Cairn!"
+        reversibility: "yes"
+        on_failure: "Create the file manually."
+    gates:
+      - gate_id: GATE-G1
+        title: "Hello Review"
+        checklist:
+          - "hello.txt exists"
+          - "Content is correct"

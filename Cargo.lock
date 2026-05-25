@@ -204,6 +204,8 @@ dependencies = [
  "dirs",
  "miette",
  "predicates",
+ "serde_yaml",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]
@@ -221,6 +223,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "tempfile",
  "thiserror 2.0.18",
  "tracing",
 ]

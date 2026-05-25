@@ -1,3 +1,6 @@
+pub mod event_log;
+pub mod events;
+pub mod graph;
 pub mod parse;
 pub mod plan;
 

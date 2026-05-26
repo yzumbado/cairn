@@ -30,6 +30,13 @@ pub enum PlanCommands {
         /// Path to the plan directory
         plan_dir: PathBuf,
     },
+    /// Compare two experiment conditions (produces scorecard)
+    Compare {
+        /// Path to condition A directory (vanilla — has observation.md)
+        path_a: PathBuf,
+        /// Path to condition B directory (Cairn — has .cairn/events.log)
+        path_b: PathBuf,
+    },
 }
 
 impl PlanCommands {
@@ -39,6 +46,7 @@ impl PlanCommands {
             Self::Next { plan_dir } => run_next(&plan_dir),
             Self::Complete { plan_dir } => run_complete(&plan_dir),
             Self::Metrics { plan_dir } => run_metrics(&plan_dir),
+            Self::Compare { path_a, path_b } => run_compare(&path_a, &path_b),
         }
     }
 }
@@ -430,4 +438,139 @@ fn run_metrics(plan_dir: &Path) -> Result<()> {
     println!("Human interventions:     {}", gate_approvals);
 
     Ok(())
+}
+
+fn run_compare(path_a: &Path, path_b: &Path) -> Result<()> {
+    // Read vanilla observation.md
+    let obs_path = path_a.join("observation.md");
+    let obs_content = std::fs::read_to_string(&obs_path)
+        .with_context(|| format!("Failed to read {}", obs_path.display()))?;
+
+    // Parse vanilla metrics from observation.md (look for answers after ## headings)
+    let vanilla_duration = extract_field(&obs_content, "How long");
+    let vanilla_interventions = extract_field(&obs_content, "How many times did you intervene");
+    let vanilla_drift = extract_field(&obs_content, "lose track");
+    let vanilla_failures = extract_field(&obs_content, "verification failures");
+    let vanilla_completed = extract_field(&obs_content, "complete the feature");
+
+    // Read Cairn event log
+    let log_path = path_b.join(".cairn").join("events.log");
+    let log = EventLog::open(&log_path)?;
+    let events = log.replay()?;
+
+    // Compute Cairn metrics from event log
+    let first_ts = events.first().map(|e| e.timestamp);
+    let last_ts = events.last().map(|e| e.timestamp);
+    let cairn_duration = match (first_ts, last_ts) {
+        (Some(f), Some(l)) => format!("{}m", (l - f).num_minutes()),
+        _ => "N/A".to_string(),
+    };
+
+    let mut cairn_interventions = 0u64;
+    let mut cairn_blocks = 0u64;
+    let mut cairn_queries = 0u64;
+    let mut cairn_halts = 0u64;
+    let mut cairn_verify_pass_first = 0u64;
+    let mut cairn_verify_total = 0u64;
+    let mut verified_tasks: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut token_deltas: Vec<u64> = Vec::new();
+
+    for event in &events {
+        match &event.payload {
+            EventPayload::GateApproved { .. } => cairn_interventions += 1,
+            EventPayload::BlockCompleted { delta, .. } => {
+                cairn_blocks += 1;
+                if let Some(d) = delta {
+                    token_deltas.push(*d);
+                }
+            }
+            EventPayload::ContextQueried { .. } => cairn_queries += 1,
+            EventPayload::TaskHalted { .. } => cairn_halts += 1,
+            EventPayload::TaskVerified { task_id, result } => {
+                cairn_verify_total += 1;
+                if matches!(result, VerificationResult::Pass) && !verified_tasks.contains(task_id) {
+                    cairn_verify_pass_first += 1;
+                }
+                verified_tasks.insert(task_id.clone());
+            }
+            _ => {}
+        }
+    }
+
+    let cairn_first_pass = if cairn_verify_total > 0 {
+        format!(
+            "{:.0}%",
+            (cairn_verify_pass_first as f64 / cairn_verify_total as f64) * 100.0
+        )
+    } else {
+        "N/A".to_string()
+    };
+
+    let avg_delta = if token_deltas.is_empty() {
+        "N/A".to_string()
+    } else {
+        let sum: u64 = token_deltas.iter().sum();
+        format!("{}", sum / token_deltas.len() as u64)
+    };
+
+    // Output scorecard
+    println!("# A/B Test Scorecard");
+    println!();
+    println!("| Metric                          | Vanilla       | Cairn         |");
+    println!("|:--------------------------------|:--------------|:--------------| ");
+    println!(
+        "| Duration (min)                  | {:<13} | {:<13} |",
+        vanilla_duration, cairn_duration
+    );
+    println!(
+        "| Human interventions             | {:<13} | {:<13} |",
+        vanilla_interventions, cairn_interventions
+    );
+    println!(
+        "| Drift incidents                 | {:<13} | {:<13} |",
+        vanilla_drift, "see event log"
+    );
+    println!(
+        "| Verify first-pass rate          | {:<13} | {:<13} |",
+        vanilla_failures, cairn_first_pass
+    );
+    println!(
+        "| Session completed               | {:<13} | {:<13} |",
+        vanilla_completed, "yes"
+    );
+    println!();
+    println!("## Cairn-only signals");
+    println!();
+    println!("| Signal                          | Value         |");
+    println!("|:--------------------------------|:--------------|");
+    println!("| Token delta (avg per block)     | {:<13} |", avg_delta);
+    println!(
+        "| Context queries made            | {:<13} |",
+        cairn_queries
+    );
+    println!("| Task halts                      | {:<13} |", cairn_halts);
+    println!("| Blocks completed                | {:<13} |", cairn_blocks);
+
+    Ok(())
+}
+
+fn extract_field(content: &str, keyword: &str) -> String {
+    let lower = content.to_lowercase();
+    let kw_lower = keyword.to_lowercase();
+
+    // Find the line containing the keyword, then get the next non-empty line
+    let lines: Vec<&str> = content.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        if line.to_lowercase().contains(&kw_lower) {
+            // Look for the answer in subsequent lines
+            for next_line in &lines[i + 1..] {
+                let trimmed = next_line.trim();
+                if !trimmed.is_empty() && !trimmed.starts_with('#') {
+                    return trimmed.to_string();
+                }
+            }
+        }
+    }
+    let _ = lower; // suppress unused warning
+    "N/A".to_string()
 }

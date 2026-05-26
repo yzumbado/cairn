@@ -1,0 +1,118 @@
+plan_id: ab-test-001
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: "Cairn team"
+authored_date: "2026-05-25"
+license: Apache-2.0
+hypothesis: "Cairn-guided execution produces fewer drift incidents than vanilla agent execution."
+goals:
+  - goal_id: G1
+    title: "Define the experiment"
+    status: ready_for_execution
+    purpose: "Align on brief, metrics, and scoring criteria before running."
+    verifiable_outcome: "Brief locked, metrics defined, human approves."
+    tasks:
+      - task_id: T-1.1
+        block_type: decide
+        title: "Lock brief and metrics"
+        instructions: |
+          Select test project P1 (CLI Todo App) for the first run.
+          Confirm metrics from METRICS.md apply:
+            - Drift incidents (primary)
+            - Human interventions
+            - Verify first-pass rate
+            - Session completed (yes/no)
+            - Duration (minutes)
+          Record decision via cairn decide.
+        verification:
+          type: command
+          command: "ls briefs/p1-cli-todo.md"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G1
+        title: "Experiment definition approved"
+        checklist:
+          - "Brief P1 locked"
+          - "Metrics confirmed"
+          - "Human approves before running conditions"
+
+  - goal_id: G2
+    title: "Run both conditions"
+    status: ready_for_execution
+    purpose: "Execute P1 under both conditions and record observations."
+    verifiable_outcome: "Both conditions complete, observations recorded."
+    tasks:
+      - task_id: T-2.1
+        block_type: experiment
+        title: "Condition A — vanilla execution (no Cairn)"
+        instructions: |
+          Run a fresh agent on P1 (CLI Todo App) WITHOUT the Cairn navigator.
+          Give the agent only the brief (briefs/p1-cli-todo.md) and let it work.
+          Human observer watches the session and records:
+            1. How long did the session take? (minutes)
+            2. How many times did you intervene — redirect, correct, re-explain?
+            3. Did the agent lose track of anything decided earlier? (yes/no, describe)
+            4. How many verification failures before passing?
+            5. Did you complete the feature? (yes/no)
+            6. Anything else worth capturing?
+          Write answers to condition-a/observation.md
+        verification:
+          type: file_exists
+          path: condition-a/observation.md
+      - task_id: T-2.2
+        block_type: experiment
+        title: "Condition B — Cairn execution"
+        instructions: |
+          Run a fresh agent on P1 (CLI Todo App) WITH the Cairn navigator.
+          Create a Cairn plan for P1 (condition-b/plan.yaml) that breaks the
+          brief into tasks with verifications. Then run:
+            cairn plan current condition-b/
+          The agent follows the navigator. Event log is the record.
+          No debrief needed — the event log captures everything.
+        verification:
+          type: file_exists
+          path: condition-b/.cairn/events.log
+    gates:
+      - gate_id: GATE-G2
+        title: "Both conditions complete"
+        checklist:
+          - "Condition A observation.md exists with answers"
+          - "Condition B events.log exists with task completions"
+
+  - goal_id: G3
+    title: "Score and decide"
+    status: ready_for_execution
+    purpose: "Compare results, produce scorecard, decide next steps."
+    verifiable_outcome: "Scorecard produced, signal verdict stated."
+    tasks:
+      - task_id: T-3.1
+        block_type: verify
+        title: "Produce scorecard"
+        instructions: |
+          Run: cairn plan compare condition-a condition-b
+          Review the output. Save to scorecard-p1.md.
+        verification:
+          type: file_exists
+          path: scorecard-p1.md
+      - task_id: T-3.2
+        block_type: decide
+        title: "State signal verdict"
+        instructions: |
+          Based on the scorecard, state the signal verdict:
+            - POSITIVE: drift incidents and interventions lower in Cairn condition
+            - NULL: no consistent difference
+            - NEGATIVE: Cairn condition performed worse
+          Record via cairn decide with rationale.
+        verification:
+          type: command
+          command: "grep -i 'positive\\|null\\|negative' scorecard-p1.md"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G3
+        title: "Signal check"
+        checklist:
+          - "Scorecard produced"
+          - "Signal verdict stated explicitly"
+          - "If null: root cause identified"
+          - "If negative: stop and understand"

@@ -200,7 +200,7 @@ fn blocked_task_halt_and_resolve() {
         .args(["plan", "current", dir.path().to_str().unwrap()])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Blocked"));
+        .stdout(predicate::str::contains("BLOCKED"));
 
     // Resolve the task
     Command::cargo_bin("cairn")
@@ -222,7 +222,8 @@ fn blocked_task_halt_and_resolve() {
         .args(["plan", "current", dir.path().to_str().unwrap()])
         .assert()
         .success()
-        .stdout(predicate::str::contains("InProgress"));
+        .stdout(predicate::str::contains("LEVEL: T-1"))
+        .stdout(predicate::str::contains("BLOCKED").not());
 }
 
 #[test]

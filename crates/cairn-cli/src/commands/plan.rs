@@ -88,28 +88,133 @@ fn run_current(plan_dir: &Path) -> Result<()> {
                 })?;
             }
 
-            println!("═══ CURRENT TASK ═══");
-            println!("Task:          {}", task.task_id);
-            println!("Title:         {}", task.title);
-            println!("Block type:    {:?}", task.block_type);
-            println!(
-                "Status:        {:?}",
-                graph.graph[graph.task_index[task_id]].status
-            );
+            // Compute progress
+            let total_tasks: usize = plan.goals.iter().map(|g| g.tasks.len()).sum();
+            let completed_tasks = plan
+                .goals
+                .iter()
+                .flat_map(|g| &g.tasks)
+                .filter(|t| {
+                    graph
+                        .task_index
+                        .get(&t.task_id)
+                        .map(|&idx| {
+                            graph.graph[idx].status == cairn_core::plan::TaskStatus::Complete
+                        })
+                        .unwrap_or(false)
+                })
+                .count();
+
+            // Find current goal
+            let current_goal = plan
+                .goals
+                .iter()
+                .find(|g| g.tasks.iter().any(|t| t.task_id == *task_id));
+            let goal_title = current_goal
+                .map(|g| g.goal_id.as_str())
+                .unwrap_or("unknown");
+
+            // Determine role based on block_type
+            let role = match task.block_type {
+                cairn_core::plan::BlockType::Build
+                | cairn_core::plan::BlockType::Verify => {
+                    "You are the plan-executor. You deliver what was decided.\n  You do not negotiate, speculate, or drift. Execute the task as\n  specified. Verify by tool, not by self-report."
+                }
+                cairn_core::plan::BlockType::Decide
+                | cairn_core::plan::BlockType::Gate => {
+                    "You are the cairn-maintainer. You hold the line.\n  Make sure every decision serves the hypothesis and survives\n  the cold-start test."
+                }
+                cairn_core::plan::BlockType::Brainstorm => {
+                    "You are the plan-author. You discover what to build.\n  Explore options, surface decisions, record rationale."
+                }
+                cairn_core::plan::BlockType::Plan => {
+                    "You are the planner. You structure work.\n  Name unknowns, order by risk, add review loops."
+                }
+                cairn_core::plan::BlockType::Research
+                | cairn_core::plan::BlockType::Experiment => {
+                    "You are the plan-executor. You deliver what was decided.\n  You do not negotiate, speculate, or drift."
+                }
+            };
+
+            // Format win condition
+            let win_condition = match &task.verification {
+                Some(Verification::Command {
+                    command,
+                    expected_exit,
+                }) => format!("{} → exit {}", command, expected_exit),
+                Some(Verification::FileExists { path }) => format!("File exists: {}", path),
+                Some(Verification::FileContains { path, content }) => {
+                    format!("File {} contains: \"{}\"", path, content)
+                }
+                None => "No automated verification (manual check).".to_string(),
+            };
+
+            // Output the full observation
+            println!("═══ LEVEL: {} ═══", task.task_id);
             println!();
-            println!("─── Instructions ───");
-            println!("{}", task.instructions.trim());
-            if let Some(ref v) = task.verification {
+            println!("WORLD:");
+            println!("  {} — {}", plan.plan_id, plan.hypothesis.trim());
+            println!(
+                "  Progress: task {} of {} | Current: {} ({})",
+                completed_tasks + 1,
+                total_tasks,
+                goal_title,
+                task.task_id
+            );
+
+            // Show blocked status if halted
+            let current_status = &graph.graph[graph.task_index[task_id]].status;
+            if *current_status == cairn_core::plan::TaskStatus::Blocked {
                 println!();
-                println!("─── Verification ───");
-                println!("{:?}", v);
+                println!("⏸ BLOCKED:");
+                // Find the halt question from events
+                let halt_question = events.iter().rev().find_map(|e| {
+                    if let EventPayload::TaskHalted {
+                        task_id: tid,
+                        question,
+                        ..
+                    } = &e.payload
+                    {
+                        if tid == task_id {
+                            Some(question.clone())
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                });
+                if let Some(q) = halt_question {
+                    println!("  Question: {}", q);
+                }
+                println!("  Resolve with: cairn task resolve --answer \"...\"");
             }
-            if let Some(ref r) = task.reversibility {
-                println!();
-                println!("Reversibility: {:?}", r);
+            println!();
+            println!("ROLE:");
+            println!("  {}", role);
+            println!();
+            println!("CHALLENGE:");
+            println!("  {}", task.title);
+            println!();
+            for line in task.instructions.trim().lines() {
+                println!("  {}", line);
             }
+            println!();
+            println!("TOOLS:");
+            println!("  cairn block ask \"<question>\"       → query project history");
+            println!("  cairn task halt --question \"...\"   → signal a genuine blocker");
+            println!();
+            println!("WIN CONDITION:");
+            println!("  {}", win_condition);
+            println!();
+            println!("SIGNAL COMPLETION:");
+            println!(
+                "  When done, run: cairn plan complete {}",
+                plan_dir.display()
+            );
         }
         None => {
+            // Check if there's a gate to present
             println!("Plan complete.");
         }
     }

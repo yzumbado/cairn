@@ -3,4 +3,15 @@
 .DS_Store
 .cairn-test/
 .cairn/events.log
+**/.cairn/events.log
 *.swp
+
+# Local-only real-use experiments (contain private data; never committed).
+# Findings are abstracted into .cairn/kb/findings-real-use-001.md instead.
+/experiments/
+# Stray .cairn/ state created by test runs inside example plans
+/examples/**/.cairn/
+# Kiro-me workspace overlay (not part of the Cairn repo)
+/context.md
+# Private design conversations — never commit
+/.private/

@@ -2,7 +2,9 @@
 
 > *The developer environment for agents.*
 
-**Status:** Pre-execution. The plan is complete. No tool built yet.
+**Status:** In development. Core navigator built and passing (`cargo test
+--workspace`, 35 tests). First real-use experiments and A/B test complete.
+See `journal/CONTEXT_LETTER-001.md` for current state before doing anything else.
 
 ---
 
@@ -24,47 +26,55 @@ working on a project.
 
 ## What is in this repository
 
-The plan and its supporting artifacts. No code yet.
+The Cairn tool (Rust, building and passing) plus its plans and supporting
+artifacts. **Read `journal/CONTEXT_LETTER-001.md` first** — it is the current
+state of the project and supersedes older status lines elsewhere.
 
 | File / Directory | What it is |
 |---|---|
-| `plan.yaml` | **The primary execution document.** Goals 0-4 full detail, Goals 5-12 stubs. Start here. |
-| `GENESIS-PLAN.md` | Brainstorm context, design rationale, Goals 5-12 task summaries. Reference artifact. |
-| `PLAN-AMENDMENTS-001.md` | Amendments to genesis plan. Reference artifact. Superseded by plan.yaml. |
-| `METRICS.md` | Success criteria for the hypothesis. What gets measured and how. |
-| `CONSTRAINTS.md` | Explicit v0 limitations. Named before building. |
-| `CAIRN.md` | Game mechanic guide for agents. Generated at Goal 4. Does not exist yet. |
-| `personas/plan-author.md` | The plan-author persona (v0.2). Used in BRAINSTORM blocks. |
-| `personas/cairn-maintainer.md` | The cairn-maintainer persona (v0.1). Holds the spec. |
-| `personas/planner.md` | The planner persona (v0.1). Structures work. Used in PLAN blocks. |
-| `personas/plan-executor.md` | The plan-executor persona. Produced at Goal 3. Does not exist yet. |
-| `.cairn/kb/tpm-practices-001.md` | KB entry: TPM best practices. Source for planner persona. |
-| `tests/persona-tests/` | Scenario tests for personas. Run before using a persona on real work. |
+| `journal/CONTEXT_LETTER-001.md` | **START HERE.** Current state, what changed, what to build next. |
+| `plans/continuation/plan.yaml` | **The active plan.** Cairn carrying its own development forward. |
+| `plans/gate-enforcement/plan.yaml` | Build 1 — the next build (gate enforcement + verification logging). |
+| `.cairn/kb/process-model-001.md` | The governing process model (the "why" behind the personas). |
+| `.cairn/kb/findings-real-use-001.md` | Findings from first real-use of the navigator. |
+| `crates/` | The Cairn tool itself (cairn-core, cairn-cli, cairn-adapters). `cargo test --workspace`. |
+| `plan.yaml` | The genesis execution document (12-goal). **Legacy** — predates the process model; being re-expressed. Historical record, not the active plan. |
+| `GENESIS-PLAN.md` | Brainstorm context, design rationale, Goals 5-12 summaries. Reference artifact. |
+| `PLAN-AMENDMENTS-001.md` | Amendments to the genesis plan. Reference artifact. |
+| `METRICS.md` | Success criteria for the hypothesis. |
+| `CONSTRAINTS.md` | Explicit v0 limitations. |
+| `personas/` | The four role cards: plan-author, planner, plan-executor, cairn-maintainer. |
+| `.cairn/kb/tpm-practices-001.md` | KB entry: TPM best practices. Source for the planner persona. |
 | `LICENSE` | Apache 2.0. |
 
 ---
 
-## How to begin execution
+## How to begin
 
-The plan was authored by Yoel Zumbado with Claude Code (sessions 2026-05-22
-and 2026-05-24). Execution begins with a fresh agent — no prior context,
-no carry-over from the planning sessions.
-
-**The handoff is the first test.** If a fresh agent can read these files and
-start Goal 1 without needing clarification, the planning artifacts did their
-job.
+The tool is built. To carry the project forward, you do not start at the
+genesis `plan.yaml` — you run the **active continuation plan**, which sequences
+the remaining work (externalize reasoning → propagate design into personas →
+build gate enforcement → reversibility → staleness → re-express the genesis plan).
 
 ### Step 1 — Read the plan
 
 Read in this order:
 
 1. This README
-2. `plan.yaml` — **the primary execution document** (Goals 0-4 full detail, Goals 5-12 stubs)
-3. `METRICS.md` — what success looks like
-4. `CONSTRAINTS.md` — what is out of scope
-5. `personas/plan-author.md` — the BRAINSTORM persona; run test scenarios before first BRAINSTORM block
-6. `personas/cairn-maintainer.md` — holds the spec; consult on architectural decisions
-7. `personas/planner.md` — structures work; run in PLAN blocks
+2. **`journal/CONTEXT_LETTER-001.md`** — the latest handoff. Current state,
+   what changed since the genesis plan, what to build next. Read this before
+   `plan.yaml` — the plan's status lines are older than this letter.
+3. `.cairn/kb/process-model-001.md` — the governing process model (brainstorm →
+   plan → execute as one ambiguity-reduction pipeline). Supersedes older
+   guidance where they differ.
+4. `plan.yaml` — the genesis execution document (Goals 0-4 full detail, Goals
+   5-12 stubs). Note: this predates the process model and is being re-expressed;
+   see the context letter.
+5. `METRICS.md` — what success looks like
+6. `CONSTRAINTS.md` — what is out of scope
+7. `personas/plan-author.md` — the BRAINSTORM persona
+8. `personas/cairn-maintainer.md` — holds the spec; consult on architectural decisions
+9. `personas/planner.md` — structures work; run in PLAN blocks
 
 If you need design rationale or Goals 5-12 task summaries:
 - `GENESIS-PLAN.md` — brainstorm context, original 12-goal design
@@ -119,6 +129,7 @@ This work descends directly from prior projects by Yoel Zumbado:
 - **fieldnotes** — a framework for human-AI work that compounds; Cairn is
   its natural evolution
 
-The design conversations that produced the genesis plan and its amendments
-are preserved in `.private/` and will be summarized in `journal/000-genesis.md`
-once Goal 12 completes.
+The design conversations that produced the genesis plan and its amendments are
+kept private and are not part of this repository. The current state and the
+reasoning behind it live in committed artifacts — start with
+`journal/CONTEXT_LETTER-001.md`.

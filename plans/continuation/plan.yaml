@@ -1,0 +1,312 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Cairn — Continuation Plan
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# WHAT THIS IS: the active plan for carrying Cairn forward after the 2026-06-02
+#   design + first-real-use session. It is itself a Cairn plan — Cairn planning
+#   its own continuation. Self-hosting, arriving through use rather than as a
+#   milestone.
+#
+# RELATIONSHIP TO plan.yaml: this sits ALONGSIDE the genesis plan.yaml. The
+#   genesis plan is the historical record (rigid 12-goal sequence, predates the
+#   process model). THIS is what to actually do next. The genesis plan gets
+#   re-expressed in the new language later (see G6), not now.
+#
+# A NOTE ON REFERENCES — IMPORTANT: this plan does NOT duplicate the design,
+#   the persona instructions, or the findings. Those each have a single home:
+#     - The process model / design  → .cairn/kb/process-model-001.md
+#     - The real-use findings        → .cairn/kb/findings-real-use-001.md
+#     - The persona role cards       → personas/*.md
+#     - The handoff / current state  → journal/CONTEXT_LETTER-001.md
+#   Tasks here POINT at those sources. They never restate them. Duplicated
+#   knowledge drifts; a single source cannot. (This is the founding thesis
+#   applied to the plan itself — the tool/handles references, not copies.)
+#
+# READ FIRST: journal/CONTEXT_LETTER-001.md, then .cairn/kb/process-model-001.md.
+#
+# PERSONA FOR GATES: human gates are entered under the cairn-maintainer role
+#   card (personas/cairn-maintainer.md). The maintainer holds the line: does
+#   this serve "the tool handles memory," survive the cold-start test, avoid
+#   scope creep?
+#
+# PATHS: verification commands run with cwd = this plan's directory
+#   (plans/continuation/). `cd ../..` reaches the repo root. No absolute paths —
+#   portable across machines.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+
+plan_id: continuation
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: "Yoel + coauthor"
+authored_date: "2026-06-02"
+license: Apache-2.0
+
+hypothesis: >
+  Cairn can carry its own development forward as a Cairn plan: externalize the
+  reasoning so it travels, propagate the design into the personas, then build
+  the model into the tool in thin verifiable slices. A plan is a journey — this
+  one may branch as building reveals new information, and that is success, not
+  failure.
+
+goals:
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G1 — Externalize the reasoning (the thing Cairn is for)
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G1
+    title: "Externalize this session's reasoning so it travels"
+    status: ready_for_execution
+    purpose: >
+      The decisions of the 2026-06-02 session are captured (process-model-001,
+      findings-real-use-001, the context letter), but the DELIBERATION — the
+      alternatives considered and why they were rejected — lived only in a
+      personal workspace journal that does not travel with a clone. This goal
+      closes that gap. It is the founding thesis applied to our own work: move
+      the reasoning out of the (human + agent) heads and into a committed
+      artifact.
+    verifiable_outcome: >
+      A committed decision-log KB entry records the key decisions with their
+      considered alternatives and rationale, referencing (not duplicating) the
+      design docs.
+    tasks:
+      - task_id: T-1.1
+        block_type: build
+        title: "Write the decision log"
+        instructions: |
+          Create .cairn/kb/decisions-001.md. For each major decision from the
+          2026-06-02 session, record: the decision, the alternatives considered,
+          and why this choice won. Keep entries short — this is a rationale
+          record, not a transcript.
+
+          Decisions to capture (the design itself lives in
+          process-model-001.md — reference it, do not restate it):
+          - Reversibility wired to door-type (vs. a new schema object)
+          - Approval as a blocking task (vs. a gate the agent must remember)
+          - Door map as a graph-derived projection (vs. a maintained file)
+          - Executor halts and describes; planner triages (vs. executor re-plans)
+          - "When uncertain, one-way" safety asymmetry
+          - Build-then-re-express the legacy plan.yaml (vs. re-express-to-drive)
+          - Experiments kept local; findings abstracted (vs. committing data)
+
+          Reference process-model-001.md and findings-real-use-001.md for the
+          full design; this log is only the decision/rationale layer.
+        verification:
+          type: command
+          command: "test -f .cairn/kb/decisions-001.md && grep -qi 'considered' .cairn/kb/decisions-001.md"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G1
+        title: "Reasoning externalized"
+        checklist:
+          - "decisions-001.md exists with decisions + considered alternatives + rationale"
+          - "It references the design docs rather than duplicating them"
+          - "HUMAN (cairn-maintainer): the rationale is faithful and will make sense cold"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G2 — Propagate the design into the personas
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G2
+    title: "Propagate the process-model decisions into the personas"
+    status: ready_for_execution
+    purpose: >
+      The five new design decisions currently live only in process-model-001.md.
+      Agents load personas, not the philosophy doc — so until the personas carry
+      the tenets, a fresh agent holds the line on the OLD model. This goal makes
+      the design operational.
+    verifiable_outcome: >
+      The persona role cards carry the new tenets, each citing process-model-001
+      as the source.
+    tasks:
+      - task_id: T-2.1
+        block_type: build
+        title: "Patch the planner and plan-author personas"
+        instructions: |
+          Update personas/planner.md and personas/plan-author.md to carry the
+          decisions from process-model-001.md §4 (door classification,
+          when-uncertain-one-way, approval-as-task, the brainstorm↔plan loop,
+          door map as input). Each addition cites process-model-001.md as the
+          source — add the tenets, do not re-derive the rationale (it lives in
+          the doc and in decisions-001.md).
+        verification:
+          type: command
+          command: "grep -qi 'process-model-001' personas/planner.md && grep -qi 'one-way' personas/planner.md && grep -qi 'process-model-001' personas/plan-author.md"
+          expected_exit: 0
+      - task_id: T-2.2
+        block_type: build
+        title: "Patch the plan-executor and cairn-maintainer personas"
+        instructions: |
+          Update personas/plan-executor.md (halt-and-describe, never re-plan;
+          detect vs. resolve) and personas/cairn-maintainer.md (it now leads
+          gates on Cairn's own build plans; the "tool handles memory" heuristic).
+          Cite process-model-001.md. Add tenets, do not restate the doc.
+        verification:
+          type: command
+          command: "grep -qi 'process-model-001' personas/plan-executor.md && grep -qi 'process-model-001' personas/cairn-maintainer.md"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G2
+        title: "Personas carry the new model"
+        checklist:
+          - "All four persona files cite process-model-001"
+          - "Tenets are added by reference, not duplicated rationale"
+          - "A fresh agent loading a persona now holds the line on the NEW model"
+          - "HUMAN (cairn-maintainer): personas are consistent with the design"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G3 — Build 1: gate enforcement + verification logging
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G3
+    title: "Execute Build 1 — gate enforcement"
+    status: ready_for_execution
+    purpose: >
+      Make gates real stop-points and verifications self-documenting. This is
+      the keystone fix from findings-real-use-001. The build plan already exists
+      and is reviewed.
+    verifiable_outcome: >
+      The gate-enforcement build plan runs to completion: the navigator refuses
+      to advance past an unapproved gate, and TaskVerified records command +
+      exit + capped snippet.
+    tasks:
+      - task_id: T-3.1
+        block_type: build
+        title: "Run the gate-enforcement build plan"
+        instructions: |
+          Execute the build plan at plans/gate-enforcement/plan.yaml using the
+          navigator:
+            cairn plan current plans/gate-enforcement/
+          Follow it task by task as the plan-executor. Its human gates are
+          entered as the cairn-maintainer. Do not duplicate its instructions
+          here — that plan is the single source for this build.
+          This goal is complete when that plan reports complete and its tests
+          and clippy pass.
+        verification:
+          type: command
+          command: "cd ../.. && cargo test --workspace"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G3
+        title: "Gate enforcement shipped"
+        checklist:
+          - "gate-enforcement plan completed"
+          - "cairn plan approve-gate exists; plan complete blocks at unapproved gates"
+          - "TaskVerified logs command + exit + capped snippet; existing logs still replay"
+          - "All tests + clippy green"
+          - "HUMAN (cairn-maintainer): the keystone works as intended"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G4 — Build 2: reversibility → door behavior
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G4
+    title: "Build 2 — wire reversibility to door behavior"
+    status: ready_for_execution
+    purpose: >
+      Make the existing `reversibility` field decide the checkpoint: no =
+      one-way = blocking human-approval task; yes = two-way = agent self-clears.
+      Depends on G3 (needs enforced gates). Design: process-model-001.md §4.
+    verifiable_outcome: >
+      A new brainstorm→plan→execute cycle produces working reversibility-driven
+      gating, with its own build plan under plans/.
+    tasks:
+      - task_id: T-4.1
+        block_type: plan
+        title: "Brainstorm + plan Build 2"
+        instructions: |
+          This goal is itself a planning step — do not jump to code. Run a
+          brainstorm (plan-author) if the approach is fuzzy, then author a build
+          plan at plans/reversibility-doors/plan.yaml using the planner persona,
+          grounded in process-model-001.md §4. The build plan must address the
+          open question carried in the context letter: does a one-way door need
+          a schema object, or is reversibility:no + an approval task enough?
+          Resolve that BEFORE building (it is a one-way-ish design decision —
+          bring it to the human as a gate).
+        verification:
+          type: command
+          command: "test -f plans/reversibility-doors/plan.yaml || (cd ../.. && cairn plan current plans/reversibility-doors/ 2>&1 | grep -qi reversibility)"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G4
+        title: "Build 2 planned (then executed via its own plan)"
+        checklist:
+          - "The one-way-door schema question is resolved with the human"
+          - "A build plan exists at plans/reversibility-doors/"
+          - "HUMAN (cairn-maintainer): approach approved before execution"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G5 — Build 3: staleness flagging (the highest day-to-day value)
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G5
+    title: "Build 3 — staleness flagging (Goal 7 territory)"
+    status: ready_for_execution
+    purpose: >
+      Hash-change → "review these documents" automation. This is the capability
+      that kills the manual remembering Cairn exists to remove. Bigger; needs
+      richer schema (Goal 5 territory). Its own brainstorm→plan→execute cycle.
+    verifiable_outcome: >
+      A build plan for staleness exists under plans/, grounded in the genesis
+      Goal 7 design and process-model-001.
+    tasks:
+      - task_id: T-5.1
+        block_type: plan
+        title: "Brainstorm + plan Build 3"
+        instructions: |
+          Plan only — do not build yet. Review the genesis Goal 7 summary
+          (GENESIS-PLAN.md) and the door-map-as-projection idea
+          (process-model-001.md §6). Author plans/staleness/plan.yaml with the
+          planner persona. Name the unknowns as spikes.
+        verification:
+          type: command
+          command: "test -f plans/staleness/plan.yaml"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G5
+        title: "Build 3 planned"
+        checklist:
+          - "Staleness build plan exists"
+          - "Unknowns named as spikes"
+          - "HUMAN (cairn-maintainer): scope is right, not gold-plated"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G6 — Re-express the genesis plan in the new language
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G6
+    title: "Re-express the legacy plan.yaml in the new model"
+    status: ready_for_execution
+    purpose: >
+      Once the tool can execute the new language (gates enforce, reversibility
+      wires, doors exist), re-express the rigid genesis plan.yaml as a living,
+      branching, door-aware plan. This is the "build-then-re-express" decision
+      made explicit, and the true Goal 4 self-hosting moment — now informed by
+      process-model-001. NOT before G3-G5; doing it earlier writes fiction the
+      tool cannot run.
+    verifiable_outcome: >
+      The genesis plan is re-expressed (or consciously retired) in the new
+      language, with the human signing off on the migration.
+    tasks:
+      - task_id: T-6.1
+        block_type: decide
+        title: "Decide migration scope and re-express"
+        instructions: |
+          Only start once G3-G5 have shipped the mechanisms. Decide: re-express
+          the genesis plan.yaml goal by goal in the new language, or retire it
+          in favor of the continuation + build plans. Record the decision in
+          decisions-001.md. If re-expressing, produce the new plan and validate
+          it parses.
+        verification:
+          type: command
+          command: "grep -qi 'migration\\|re-express\\|retire' .cairn/kb/decisions-001.md"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G6
+        title: "Genesis plan migrated or consciously retired"
+        checklist:
+          - "Migration decision recorded with rationale"
+          - "If re-expressed: the new plan parses and is door-aware"
+          - "HUMAN (cairn-maintainer): the project now describes itself in its own model"

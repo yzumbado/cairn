@@ -1,0 +1,302 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Cairn Self-Improvement — Gate Enforcement + Verification Logging
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# PURPOSE: Make gates real stop-points and make verifications self-documenting.
+#          This is a Cairn-on-Cairn change: Cairn's own navigator is modified
+#          using a Cairn plan, executed by a fresh agent.
+#
+# CONTEXT: Real-use of the navigator found two gaps (see
+#          .cairn/kb/findings-real-use-001.md):
+#          - Gates exist in the schema but are NOT enforced — an executor can
+#            cross a gate with no human review.
+#          - `task_verified: pass` records nothing about WHAT passed, so a
+#            verification as weak as `test -f` on an empty file records "pass".
+#
+# SCOPE (iteration 2): gate enforcement + verification detail logging.
+#          OUT OF SCOPE: cairn plan lint, retry counts, deviation events,
+#          log pretty-printer, richer verification types. (Backlog — see findings.)
+#
+# KEY FACTS FOR THE EXECUTOR:
+#   - EventPayload lives in crates/cairn-core/src/events.rs. GateOpened and
+#     GateApproved variants ALREADY EXIST. TaskVerified { task_id, result }
+#     exists; VerificationResult is Pass | Fail{diagnostic} | Error{error}.
+#   - The plan/complete/current command logic lives in
+#     crates/cairn-cli/src/commands/plan.rs.
+#   - Test suite: `cargo test --workspace` (35 tests today). Do not break them.
+#   - cairn-maintainer caution: keep the event log small, replayable, and
+#     hash-chained. Cap any captured output. Don't bloat the payload.
+#
+# PATHS: verification commands run with cwd = this plan's directory
+#   (plans/gate-enforcement/). `cd ../..` reaches the repo root where cargo
+#   runs. No absolute paths — this plan must be portable across machines (a
+#   fresh clone runs it unchanged).
+#
+# PERSONA FOR GATES: the human gates (GATE-G1..G4) are entered under the
+#   cairn-maintainer role card (personas/cairn-maintainer.md). A gate is not a
+#   rubber-stamp — the maintainer holds the line: does this serve the "tool
+#   handles memory" hypothesis, does it survive the cold-start test, is it scope
+#   creep? Review as the maintainer, then approve / revise / pause.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+
+plan_id: gate-enforcement
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: "Yoel + coauthor"
+authored_date: "2026-06-02"
+license: Apache-2.0
+
+hypothesis: >
+  Cairn can improve its own navigator through its own plan/execute loop. After
+  this change, the navigator refuses to advance past an unapproved gate, and
+  every verification records the command, exit code, and an output snippet — so
+  hollow verifications (like test -f on an empty file) are visible in the log.
+
+goals:
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G1 — Orient: confirm current behavior before changing it
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G1
+    title: "Orient and confirm current gate/verification behavior"
+    status: ready_for_execution
+    purpose: >
+      Read the relevant code and write down exactly how gates and verification
+      currently work, so the change is grounded in reality, not assumption.
+    verifiable_outcome: >
+      A findings note exists describing current behavior and the precise change
+      points.
+    tasks:
+      - task_id: T-1.1
+        block_type: research
+        title: "Map current gate + verification flow"
+        instructions: |
+          Read these files in the cairn project (paths relative to cairn root):
+            - crates/cairn-core/src/events.rs (EventPayload, VerificationResult)
+            - crates/cairn-cli/src/commands/plan.rs (current, complete, metrics)
+            - crates/cairn-core/src/event_log.rs (how events are appended)
+            - crates/cairn-core/src/graph.rs (how next task / gates are found)
+
+          Document, in .cairn/kb/current-gate-flow.md:
+          1. How does `plan complete` decide what the next task is?
+          2. What happens when the next item is behind a gate? (Today: nothing
+             stops it — confirm this in the code.)
+          3. Where is TaskVerified written, and what does it currently capture?
+          4. The exact functions/line regions you'll need to modify for:
+             (a) gate enforcement, (b) verification detail logging.
+
+          This is READ-ONLY. Do not change code yet.
+        verification:
+          type: command
+          command: "test -f .cairn/kb/current-gate-flow.md && grep -qi 'gate' .cairn/kb/current-gate-flow.md"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G1
+        title: "Current behavior understood — change points identified"
+        checklist:
+          - "current-gate-flow.md describes how plan complete advances"
+          - "Confirmed: nothing currently blocks advancing past a gate"
+          - "Exact change points for enforcement + logging identified"
+          - "HUMAN (cairn-maintainer): confirm the approach before any code changes"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G2 — Gate enforcement
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G2
+    title: "Enforce gates as real stop-points"
+    status: ready_for_execution
+    purpose: >
+      Make `plan complete` refuse to advance past a gate until an approval is
+      recorded. Add a command to record that approval. The GateApproved event
+      type already exists — wire it into control flow and write it to the log.
+    verifiable_outcome: >
+      Attempting to advance past an unapproved gate is blocked with a clear
+      message. `cairn plan approve-gate <id>` records a GateApproved event.
+      After approval, advancement proceeds.
+    tasks:
+      - task_id: T-2.1
+        block_type: build
+        title: "Add `cairn plan approve-gate <gate_id>` command"
+        instructions: |
+          In crates/cairn-cli/src/commands/plan.rs (and main.rs arg parsing),
+          add a subcommand: `plan approve-gate <plan_dir> <gate_id>`.
+
+          It must:
+          1. Verify the gate_id exists in the plan and is the gate currently
+             blocking progress (don't allow approving arbitrary/future gates).
+          2. Append a GateApproved { gate_id } event to the event log (the
+             variant already exists in events.rs; use the same append path as
+             other events so the hash chain stays intact).
+          3. Print confirmation.
+
+          Do not change the event schema. Reuse GateApproved as-is.
+        verification:
+          type: command
+          command: "cd ../.. && cargo build --workspace && cargo run --quiet -- plan approve-gate 2>&1 | grep -qi gate"
+          expected_exit: 0
+      - task_id: T-2.2
+        block_type: build
+        title: "Block advancement past an unapproved gate"
+        instructions: |
+          Modify `plan complete` (and/or the next-task logic in plan.rs/graph.rs)
+          so that when the next task sits behind a gate that has NOT been
+          approved (no matching GateApproved event in the log), the command:
+          1. Does NOT advance.
+          2. Prints the gate id, its title, and its checklist.
+          3. Tells the user to run `cairn plan approve-gate <dir> <gate_id>`
+             after reviewing.
+          4. Optionally emits a GateOpened event the first time the gate is
+             reached (so the log shows the gate was presented).
+
+          A gate is "approved" iff a GateApproved event for that gate_id exists
+          in the event log AFTER the gate was reached.
+        verification:
+          type: command
+          command: "cd ../.. && cargo build --workspace"
+          expected_exit: 0
+      - task_id: T-2.3
+        block_type: verify
+        title: "Test gate enforcement end-to-end"
+        instructions: |
+          Write/extend an integration test (crates/cairn-cli/tests/) that:
+          1. Builds a tiny plan with one task, then a gate, then another task.
+          2. Completes task 1.
+          3. Asserts that `plan complete` (or `current`) does NOT advance to
+             task 2 — it stops at the gate.
+          4. Runs `plan approve-gate` for the gate.
+          5. Asserts advancement to task 2 now proceeds.
+          6. Asserts a GateApproved event is in the log.
+          7. Asserts the agent-facing OUTPUT changes at the gate (the stop/
+             blocked message appears) — not just internal state. The output is
+             what governs agent behavior.
+
+          Run the full suite — all existing tests must still pass.
+        verification:
+          type: command
+          command: "cd ../.. && cargo test --workspace"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G2
+        title: "Gate enforcement works and is tested"
+        checklist:
+          - "approve-gate command exists and records GateApproved"
+          - "plan complete blocks at an unapproved gate with a clear message"
+          - "Integration test proves block-then-approve-then-advance"
+          - "Test asserts the agent-facing output changes at the gate"
+          - "All 35+ existing tests still pass"
+          - "HUMAN (cairn-maintainer): review before proceeding to logging changes"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G3 — Verification detail logging
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G3
+    title: "Make verifications self-documenting in the log"
+    status: ready_for_execution
+    purpose: >
+      Record WHAT a verification ran and its result, so hollow checks (test -f
+      on an empty file) are visible in the log without re-running the program.
+    verifiable_outcome: >
+      TaskVerified events capture the command string, exit code, and a capped
+      output snippet. The hash chain stays intact and all tests pass.
+    tasks:
+      - task_id: T-3.1
+        block_type: build
+        title: "Extend TaskVerified to capture command + exit code + snippet"
+        instructions: |
+          In events.rs, extend the TaskVerified payload (or VerificationResult)
+          to carry:
+            - command: String (the verification command that ran)
+            - exit_code: i32
+            - output_snippet: String (stdout+stderr, CAPPED — e.g. first 500
+              and last 500 chars; never the full stream)
+
+          BACKWARD COMPATIBILITY (critical): existing event logs contain
+          TaskVerified events WITHOUT these fields. The new fields MUST be
+          backward-compatible so old logs still deserialize and replay:
+            - Use #[serde(default)] on the new fields, OR make them Option<T>.
+            - Verify by replaying an existing event log after the change — it
+              must still parse without error.
+          If old events fail to deserialize, the change is wrong — fix it before
+          completing this task.
+
+          cairn-maintainer constraint: cap the snippet. The log must stay small
+          and replayable. Do NOT store unbounded output.
+
+          Update plan.rs where TaskVerified is constructed so the real command,
+          exit code, and captured (capped) output are recorded.
+
+          Update any existing tests/deserialization that construct TaskVerified.
+        verification:
+          type: command
+          command: "cd ../.. && cargo build --workspace"
+          expected_exit: 0
+      - task_id: T-3.2
+        block_type: verify
+        title: "Test verification logging + snippet cap"
+        instructions: |
+          Add a test that:
+          1. Runs a task whose verification produces output.
+          2. Asserts the TaskVerified event records the command, exit code, and
+             a snippet.
+          3. Asserts the snippet is capped (feed a command with large output;
+             assert the stored snippet length is bounded).
+          4. Asserts the event log still hash-chains correctly after the change
+             (reuse existing chain-integrity test patterns).
+
+          Run the full suite AND clippy (the project lints clean with
+          -D warnings).
+        verification:
+          type: command
+          command: "cd ../.. && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G3
+        title: "Verification logging works, log stays sound"
+        checklist:
+          - "TaskVerified captures command + exit code + capped snippet"
+          - "Snippet is bounded (test proves it)"
+          - "Hash chain integrity test passes"
+          - "All tests green"
+          - "HUMAN (cairn-maintainer): review before declaring the change done"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G4 — Commit and document
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G4
+    title: "Document the change"
+    status: ready_for_execution
+    purpose: >
+      Record what changed so a future agent knows gates now enforce and
+      verifications now self-document.
+    verifiable_outcome: >
+      A KB note summarizes the change and how to use approve-gate.
+    tasks:
+      - task_id: T-4.1
+        block_type: build
+        title: "Write change summary KB note"
+        instructions: |
+          Create .cairn/kb/gate-enforcement-change.md describing:
+          - What changed (gate enforcement + verification logging)
+          - New command: cairn plan approve-gate <dir> <gate_id>
+          - New behavior: plan complete stops at unapproved gates
+          - New log fields on TaskVerified
+          - What a future run should expect to see differently (the navigator
+            now stops at gates; a hollow verification is now visible in the log).
+        verification:
+          type: command
+          command: "test -f .cairn/kb/gate-enforcement-change.md"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G4
+        title: "Change complete and documented"
+        checklist:
+          - "Change summary KB note exists"
+          - "cargo test --workspace green"
+          - "cargo clippy clean"
+          - "HUMAN (cairn-maintainer): change is complete and sound"

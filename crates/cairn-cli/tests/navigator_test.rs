@@ -444,3 +444,394 @@ fn plan_metrics_computes_correctly() {
         .stdout(predicate::str::contains("Verify first-pass rate:  100%"))
         .stdout(predicate::str::contains("Task halts:              1"));
 }
+
+#[test]
+fn gate_enforcement_blocks_then_approve_advances() {
+    let dir = TempDir::new().unwrap();
+
+    // Plan with two goals: G1 has one task + a gate, G2 has one task
+    let plan = r#"plan_id: gate-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Gate enforcement works"
+goals:
+  - goal_id: G1
+    title: "First Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "First task"
+        instructions: "Create file"
+        verification:
+          type: file_exists
+          path: hello.txt
+    gates:
+      - gate_id: GATE-G1
+        title: "Review before G2"
+        checklist:
+          - "Check item one"
+          - "Check item two"
+  - goal_id: G2
+    title: "Second Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-2
+        block_type: build
+        title: "Second task"
+        instructions: "Done"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("hello.txt"), "hello").unwrap();
+
+    // 1. Initialize plan + complete T-1
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("T-1"));
+
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Task T-1 complete"));
+
+    // 2. plan current should now BLOCK at the gate (not show T-2)
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("GATE BLOCKED"))
+        .stdout(predicate::str::contains("GATE-G1"))
+        .stdout(predicate::str::contains("Review before G2"))
+        .stdout(predicate::str::contains("Check item one"))
+        .stdout(predicate::str::contains("approve-gate"))
+        .stdout(predicate::str::contains("T-2").not());
+
+    // 3. Approve the gate
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args([
+            "plan",
+            "approve-gate",
+            dir.path().to_str().unwrap(),
+            "GATE-G1",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Gate GATE-G1 approved"));
+
+    // 4. plan current should now show T-2
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("T-2"));
+
+    // 5. Verify events: GateOpened and GateApproved exist in the log
+    let log_path = dir.path().join(".cairn").join("events.log");
+    let log = cairn_core::event_log::EventLog::open(&log_path).unwrap();
+    let events = log.replay().unwrap();
+
+    let has_gate_opened = events.iter().any(|e| {
+        matches!(
+            &e.payload,
+            cairn_core::events::EventPayload::GateOpened { gate_id }
+            if gate_id == "GATE-G1"
+        )
+    });
+    let has_gate_approved = events.iter().any(|e| {
+        matches!(
+            &e.payload,
+            cairn_core::events::EventPayload::GateApproved { gate_id }
+            if gate_id == "GATE-G1"
+        )
+    });
+
+    assert!(has_gate_opened, "GateOpened event not found in log");
+    assert!(has_gate_approved, "GateApproved event not found in log");
+
+    // 6. Verify chain integrity
+    log.verify_chain().unwrap();
+}
+
+#[test]
+fn gate_opened_emitted_only_once() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: gate-once-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "GateOpened is idempotent"
+goals:
+  - goal_id: G1
+    title: "First Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "First task"
+        instructions: "Create file"
+        verification:
+          type: file_exists
+          path: hello.txt
+    gates:
+      - gate_id: GATE-G1
+        title: "Gate"
+        checklist: []
+  - goal_id: G2
+    title: "Second Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-2
+        block_type: build
+        title: "Second task"
+        instructions: "Done"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("hello.txt"), "hello").unwrap();
+
+    // Complete T-1
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    // Hit the gate twice
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("GATE BLOCKED"));
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("GATE BLOCKED"));
+
+    // Only ONE GateOpened event should exist
+    let log_path = dir.path().join(".cairn").join("events.log");
+    let log = cairn_core::event_log::EventLog::open(&log_path).unwrap();
+    let events = log.replay().unwrap();
+    let gate_opened_count = events
+        .iter()
+        .filter(|e| {
+            matches!(
+                &e.payload,
+                cairn_core::events::EventPayload::GateOpened { gate_id }
+                if gate_id == "GATE-G1"
+            )
+        })
+        .count();
+    assert_eq!(gate_opened_count, 1, "GateOpened should be emitted only once");
+}
+
+#[test]
+fn task_verified_records_command_exit_and_snippet() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: verify-log-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Verification logging works"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Task with command verification"
+        instructions: "Do it"
+        verification:
+          type: command
+          command: "echo hello_world"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+
+    // Initialize
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    // Complete (runs verification)
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    // Check event log for TaskVerified with command, exit_code, and snippet
+    let log_path = dir.path().join(".cairn").join("events.log");
+    let log = cairn_core::event_log::EventLog::open(&log_path).unwrap();
+    let events = log.replay().unwrap();
+
+    let verified_event = events.iter().find(|e| {
+        matches!(&e.payload, cairn_core::events::EventPayload::TaskVerified { task_id, .. } if task_id == "T-1")
+    }).expect("TaskVerified event not found");
+
+    if let cairn_core::events::EventPayload::TaskVerified {
+        command,
+        exit_code,
+        output_snippet,
+        ..
+    } = &verified_event.payload
+    {
+        assert_eq!(command.as_deref(), Some("echo hello_world"));
+        assert_eq!(*exit_code, Some(0));
+        assert!(
+            output_snippet.as_ref().unwrap().contains("hello_world"),
+            "snippet should contain command output"
+        );
+    } else {
+        panic!("wrong variant");
+    }
+
+    // Chain integrity still holds
+    log.verify_chain().unwrap();
+}
+
+#[test]
+fn verification_snippet_is_capped() {
+    let dir = TempDir::new().unwrap();
+
+    // Verification produces >1000 chars of output
+    let plan = r#"plan_id: cap-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Snippet capping works"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Task with large output"
+        instructions: "Do it"
+        verification:
+          type: command
+          command: "python3 -c \"print('x' * 2000)\""
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    let log_path = dir.path().join(".cairn").join("events.log");
+    let log = cairn_core::event_log::EventLog::open(&log_path).unwrap();
+    let events = log.replay().unwrap();
+
+    let verified_event = events.iter().find(|e| {
+        matches!(&e.payload, cairn_core::events::EventPayload::TaskVerified { task_id, .. } if task_id == "T-1")
+    }).expect("TaskVerified event not found");
+
+    if let cairn_core::events::EventPayload::TaskVerified {
+        output_snippet, ..
+    } = &verified_event.payload
+    {
+        let snippet = output_snippet.as_ref().unwrap();
+        // 2000 chars of 'x' + newline > 1000, so it should be capped
+        assert!(
+            snippet.len() <= 1020,
+            "snippet should be capped around 1000 chars, got {}",
+            snippet.len()
+        );
+        assert!(
+            snippet.contains("snipped"),
+            "capped snippet should contain snipped marker"
+        );
+    } else {
+        panic!("wrong variant");
+    }
+
+    log.verify_chain().unwrap();
+}
+
+#[test]
+fn old_events_without_new_fields_still_deserialize() {
+    // Simulate an old-format TaskVerified event (no command/exit_code/output_snippet)
+    let old_json = r#"{"event_id":"test123","timestamp":"2026-01-01T00:00:00Z","prev_event_hash":null,"payload":{"type":"task_verified","task_id":"T-old","result":"pass"}}"#;
+    let event: cairn_core::events::Event = serde_json::from_str(old_json).unwrap();
+    if let cairn_core::events::EventPayload::TaskVerified {
+        task_id,
+        command,
+        exit_code,
+        output_snippet,
+        ..
+    } = &event.payload
+    {
+        assert_eq!(task_id, "T-old");
+        assert_eq!(*command, None);
+        assert_eq!(*exit_code, None);
+        assert_eq!(*output_snippet, None);
+    } else {
+        panic!("Failed to deserialize old TaskVerified format");
+    }
+}

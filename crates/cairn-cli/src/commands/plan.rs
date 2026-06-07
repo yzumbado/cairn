@@ -4,9 +4,9 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 
 use cairn_core::event_log::EventLog;
-use cairn_core::events::{EventPayload, VerificationResult};
+use cairn_core::events::{Event, EventPayload, VerificationResult};
 use cairn_core::graph::PlanGraph;
-use cairn_core::plan::{Plan, Verification};
+use cairn_core::plan::{Gate, Goal, Plan, Verification};
 
 #[derive(Subcommand)]
 pub enum PlanCommands {
@@ -37,6 +37,13 @@ pub enum PlanCommands {
         /// Path to condition B directory (Cairn — has .cairn/events.log)
         path_b: PathBuf,
     },
+    /// Approve a gate that is currently blocking progress
+    ApproveGate {
+        /// Path to the plan directory
+        plan_dir: PathBuf,
+        /// The gate_id to approve
+        gate_id: String,
+    },
 }
 
 impl PlanCommands {
@@ -47,6 +54,7 @@ impl PlanCommands {
             Self::Complete { plan_dir } => run_complete(&plan_dir),
             Self::Metrics { plan_dir } => run_metrics(&plan_dir),
             Self::Compare { path_a, path_b } => run_compare(&path_a, &path_b),
+            Self::ApproveGate { plan_dir, gate_id } => run_approve_gate(&plan_dir, &gate_id),
         }
     }
 }
@@ -62,6 +70,16 @@ fn load_plan(plan_dir: &Path) -> Result<Plan> {
 fn open_event_log(plan_dir: &Path) -> Result<EventLog> {
     let log_path = plan_dir.join(".cairn").join("events.log");
     EventLog::open(&log_path)
+}
+
+/// Cap output to first 500 + last 500 chars if over 1000.
+fn cap_snippet(output: &str) -> String {
+    if output.len() <= 1000 {
+        return output.to_string();
+    }
+    let first = &output[..500];
+    let last = &output[output.len() - 500..];
+    format!("{}…[snipped]…{}", first, last)
 }
 
 fn run_current(plan_dir: &Path) -> Result<()> {
@@ -81,6 +99,37 @@ fn run_current(plan_dir: &Path) -> Result<()> {
 
     match &graph.current_task {
         Some(task_id) => {
+            // Check for a blocking gate before presenting the task
+            let blocking_gate = find_blocking_gate(&plan, task_id, &events);
+            if let Some(gate) = blocking_gate {
+                // Emit GateOpened if this is the first time we hit this gate
+                let already_opened = events.iter().any(|e| {
+                    matches!(&e.payload, EventPayload::GateOpened { gate_id } if gate_id == &gate.gate_id)
+                });
+                if !already_opened {
+                    log.append(EventPayload::GateOpened {
+                        gate_id: gate.gate_id.clone(),
+                    })?;
+                }
+
+                println!("═══ GATE BLOCKED ═══");
+                println!();
+                println!("Gate:  {} — {}", gate.gate_id, gate.title);
+                println!();
+                println!("Checklist:");
+                for item in &gate.checklist {
+                    println!("  • {}", item);
+                }
+                println!();
+                println!("The plan cannot advance until this gate is approved.");
+                println!(
+                    "After reviewing, run: cairn plan approve-gate {} {}",
+                    plan_dir.display(),
+                    gate.gate_id
+                );
+                return Ok(());
+            }
+
             let task = plan
                 .goals
                 .iter()
@@ -277,7 +326,7 @@ fn run_complete(plan_dir: &Path) -> Result<()> {
         .context("Current task not found in plan")?;
 
     // Run verification if specified
-    let verification_result = match &task.verification {
+    let (verification_result, ver_command, ver_exit_code, ver_snippet) = match &task.verification {
         Some(Verification::Command {
             command,
             expected_exit,
@@ -290,7 +339,14 @@ fn run_complete(plan_dir: &Path) -> Result<()> {
                 .with_context(|| format!("Failed to run verification command: {}", command))?;
 
             let exit_code = output.status.code().unwrap_or(-1);
-            if exit_code == *expected_exit {
+            let combined = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let snippet = cap_snippet(&combined);
+
+            let result = if exit_code == *expected_exit {
                 VerificationResult::Pass
             } else {
                 let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -300,20 +356,22 @@ fn run_complete(plan_dir: &Path) -> Result<()> {
                         expected_exit, exit_code, stderr
                     ),
                 }
-            }
+            };
+            (result, Some(command.clone()), Some(exit_code), Some(snippet))
         }
         Some(Verification::FileExists { path }) => {
-            if plan_dir.join(path).exists() {
+            let result = if plan_dir.join(path).exists() {
                 VerificationResult::Pass
             } else {
                 VerificationResult::Fail {
                     diagnostic: format!("File not found: {}", path),
                 }
-            }
+            };
+            (result, None, None, None)
         }
         Some(Verification::FileContains { path, content }) => {
             let file_path = plan_dir.join(path);
-            match std::fs::read_to_string(&file_path) {
+            let result = match std::fs::read_to_string(&file_path) {
                 Ok(file_content) if file_content.contains(content.as_str()) => {
                     VerificationResult::Pass
                 }
@@ -323,15 +381,19 @@ fn run_complete(plan_dir: &Path) -> Result<()> {
                 Err(e) => VerificationResult::Fail {
                     diagnostic: format!("Cannot read {}: {}", path, e),
                 },
-            }
+            };
+            (result, None, None, None)
         }
-        None => VerificationResult::Pass,
+        None => (VerificationResult::Pass, None, None, None),
     };
 
     // Log TaskVerified event
     log.append(EventPayload::TaskVerified {
         task_id: task_id.clone(),
         result: verification_result.clone(),
+        command: ver_command,
+        exit_code: ver_exit_code,
+        output_snippet: ver_snippet,
     })?;
 
     match verification_result {
@@ -357,6 +419,73 @@ fn run_complete(plan_dir: &Path) -> Result<()> {
             })?;
             println!("Task {} error: {}", task_id, error);
             std::process::exit(1);
+        }
+    }
+}
+
+/// Find the gate that currently blocks progress, if any.
+/// A gate blocks when: the current task is the first task of a goal, and the
+/// PREVIOUS goal has gates without matching GateApproved events in the log.
+fn find_blocking_gate<'a>(plan: &'a Plan, current_task_id: &str, events: &[Event]) -> Option<&'a Gate> {
+    // Find which goal the current task belongs to and whether it's the first task
+    let mut prev_goal: Option<&Goal> = None;
+    for goal in &plan.goals {
+        if goal.tasks.first().map(|t| t.task_id.as_str()) == Some(current_task_id) {
+            // Current task is the first task of this goal — check previous goal's gates
+            if let Some(prev) = prev_goal {
+                let approved_gates: std::collections::HashSet<&str> = events
+                    .iter()
+                    .filter_map(|e| {
+                        if let EventPayload::GateApproved { gate_id } = &e.payload {
+                            Some(gate_id.as_str())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                // Return the first unapproved gate
+                return prev.gates.iter().find(|g| !approved_gates.contains(g.gate_id.as_str()));
+            }
+            return None;
+        }
+        prev_goal = Some(goal);
+    }
+    None
+}
+
+fn run_approve_gate(plan_dir: &Path, gate_id: &str) -> Result<()> {
+    let plan = load_plan(plan_dir)?;
+    let mut log = open_event_log(plan_dir)?;
+    let events = log.replay()?;
+    let graph = PlanGraph::build(&plan, &events);
+
+    let current_task_id = graph
+        .current_task
+        .as_ref()
+        .context("No current task — plan may be complete")?;
+
+    // Verify this gate_id is the currently-blocking gate
+    let blocking_gate = find_blocking_gate(&plan, current_task_id, &events);
+    match blocking_gate {
+        Some(gate) if gate.gate_id == gate_id => {
+            log.append(EventPayload::GateApproved {
+                gate_id: gate_id.to_string(),
+            })?;
+            println!("Gate {} approved.", gate_id);
+            Ok(())
+        }
+        Some(gate) => {
+            anyhow::bail!(
+                "Gate {} is not the currently-blocking gate. Blocking gate: {}",
+                gate_id,
+                gate.gate_id
+            );
+        }
+        None => {
+            anyhow::bail!(
+                "No gate is currently blocking progress. Gate {} cannot be approved now.",
+                gate_id
+            );
         }
     }
 }
@@ -393,7 +522,7 @@ fn run_metrics(plan_dir: &Path) -> Result<()> {
             EventPayload::ContextQueried { .. } => context_queries += 1,
             EventPayload::TaskHalted { .. } => task_halts += 1,
             EventPayload::GateApproved { .. } => gate_approvals += 1,
-            EventPayload::TaskVerified { task_id, result } => {
+            EventPayload::TaskVerified { task_id, result, .. } => {
                 verify_total += 1;
                 if matches!(result, VerificationResult::Pass) && !verified_tasks.contains(task_id) {
                     verify_pass_first += 1;
@@ -486,7 +615,7 @@ fn run_compare(path_a: &Path, path_b: &Path) -> Result<()> {
             }
             EventPayload::ContextQueried { .. } => cairn_queries += 1,
             EventPayload::TaskHalted { .. } => cairn_halts += 1,
-            EventPayload::TaskVerified { task_id, result } => {
+            EventPayload::TaskVerified { task_id, result, .. } => {
                 cairn_verify_total += 1;
                 if matches!(result, VerificationResult::Pass) && !verified_tasks.contains(task_id) {
                     cairn_verify_pass_first += 1;

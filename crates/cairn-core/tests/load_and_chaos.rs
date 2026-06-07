@@ -63,6 +63,9 @@ fn load_test_500_events_under_5_seconds() {
         log.append(EventPayload::TaskVerified {
             task_id: format!("T-{}", i),
             result: cairn_core::events::VerificationResult::Pass,
+            command: None,
+            exit_code: None,
+            output_snippet: None,
         })
         .unwrap();
         log.append(EventPayload::TaskCompleted {

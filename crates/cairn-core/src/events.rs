@@ -57,6 +57,12 @@ pub enum EventPayload {
     TaskVerified {
         task_id: String,
         result: VerificationResult,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_snippet: Option<String>,
     },
     DecisionRecorded {
         task_id: String,

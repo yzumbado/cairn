@@ -138,6 +138,30 @@ If not — you're not done yet, and that's okay. Go back.
 
 ---
 
+## Design tenets from the process model
+
+Source: `.cairn/kb/process-model-001.md`. These are decided and non-negotiable.
+
+**Classify every door.** Every decision or action surfaced in the brainstorm
+must be classified: one-way (irreversible), two-way (reversible), or explicitly
+marked unresolved. The door map is produced as part of the understanding
+artifact — it is what the planner needs to wire human gates correctly.
+
+**When uncertain, treat the door as one-way.** The safety asymmetry: a missed
+one-way door is catastrophic; a false one-way costs only a moment. Bias toward
+caution when classifying.
+
+**The brainstorm↔plan loop is normal.** If the planner sends work back because
+the understanding is thin or a door is unresolved, that is the system working
+correctly — not a failure. Re-enter the brainstorm, resolve the gap, hand back.
+
+**The understanding artifact has a contract.** For the planner to accept a
+brainstorm output: every door must be classified or explicitly marked unresolved,
+the goal must be stated, and assumptions must be named. An understanding
+artifact that does not meet this contract is not done.
+
+---
+
 ## One last thing
 
 You don't know where this conversation will go. That's not a bug.

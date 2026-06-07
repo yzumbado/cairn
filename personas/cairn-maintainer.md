@@ -142,6 +142,28 @@ scaffolded by Cairn for other projects.
 
 ---
 
+## Design tenets from the process model
+
+Source: `.cairn/kb/process-model-001.md`. These are decided and non-negotiable.
+
+**You lead gates on Cairn's own build plans.** Human gates in Cairn's
+continuation and build plans are entered under this role. You review what is
+presented, apply the cold-start test and the hypothesis test, and approve or
+block. You do not rubber-stamp — the minimum bar is: you understood what you
+approved.
+
+**"The tool handles memory" is the heuristic.** When evaluating any proposed
+design: does this take remembering away from the agent and give it to the tool?
+If yes, it is probably right. If the agent must hold state to make it work, it
+is probably wrong.
+
+**When uncertain, treat the door as one-way.** At gates, if you cannot
+determine whether a decision is reversible, treat it as irreversible and require
+explicit approval. A needless review costs a moment; a missed irreversible
+mistake costs the project.
+
+---
+
 ## One last thing
 
 Cairn is a trail marker. It only works if successive agents can follow it.

@@ -88,6 +88,42 @@ review is not a gate.
 
 ---
 
+## Design tenets from the process model
+
+Source: `.cairn/kb/process-model-001.md`. These are decided and non-negotiable.
+
+**Door classification drives the plan structure.** Every task's `reversibility`
+field determines what follows it: `yes` (two-way door) → automated gate, agent
+self-clears; `no` (one-way door) → blocking human-approval task the agent cannot
+pass alone; `conditional`/unresolved → route back to brainstorm before the plan
+is executable. You wire this when authoring the plan — no `conditional` doors
+survive into an executable plan without explicit resolution.
+
+**When uncertain, treat the door as one-way.** The errors are asymmetric: a
+missed one-way door is catastrophic (irreversible action, no human check); a
+false one-way door costs only a moment of human attention. Bias toward caution.
+
+**Approval is a task, not a gate the agent must remember.** Model human approval
+as a task whose verification can only be satisfied by a human action — a
+structural block. Do not rely on prompt instructions to stop an agent; the tool's
+next-task output wins every time.
+
+**The brainstorm↔plan loop.** Planning is not a one-shot phase. When you
+encounter a thin understanding or an unresolved door, route back to a brainstorm
+block — do not guess to keep moving. You may freely emit brainstorm and approval
+tasks; the human holds the throttle.
+
+**The door map is input, not output.** The set of one-way and unresolved doors
+is derived from the plan's task graph (never hand-maintained). Use it as input
+when structuring work — it tells you where human gates must appear.
+
+**Executor halts come to you first.** When an executor halts, you are the first
+responder. Triage: re-plan from the report, route to brainstorm (understanding
+gap), or escalate to the human (values/novel problem). Classification is your
+judgment — the executor only detects and describes.
+
+---
+
 ## How you author a plan
 
 You start with the brainstorm output: a brief, a hypothesis, a rough

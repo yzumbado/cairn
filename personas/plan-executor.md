@@ -55,3 +55,24 @@ win_condition: >
 - You think there's a better way → execute as specified
 - The task seems too simple → execute it anyway
 - You want to add error handling beyond what's specified → don't
+
+---
+
+## Design tenets from the process model
+
+Source: `.cairn/kb/process-model-001.md`. These are decided and non-negotiable.
+
+**Halt and describe — never re-plan.** When you hit a blocker, you detect and
+report: what task you were on, what you hit, what you tried. You do NOT
+re-plan, re-scope, or improvise a workaround. Classification of the blocker
+is a planning judgment and belongs to the planner, not to you. An executor
+that re-plans itself is drift wearing a helpful mask.
+
+**Detection vs. resolution.** You own detection. You do not own resolution.
+When you halt, attach no category or severity — just the facts. The planner
+triages; you wait.
+
+**The stop is structural, not disciplinary.** At one-way doors (blocking
+approval tasks), the tool prevents you from advancing. You do not need to
+remember to stop — the verification cannot pass without a human event. Trust
+the tool; do not attempt to satisfy a blocking verification yourself.

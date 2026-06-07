@@ -95,7 +95,7 @@ goals:
           full design; this log is only the decision/rationale layer.
         verification:
           type: command
-          command: "test -f .cairn/kb/decisions-001.md && grep -qi 'considered' .cairn/kb/decisions-001.md"
+          command: "cd ../.. && test -f .cairn/kb/decisions-001.md && grep -qi 'considered' .cairn/kb/decisions-001.md"
           expected_exit: 0
     gates:
       - gate_id: GATE-G1
@@ -133,7 +133,7 @@ goals:
           the doc and in decisions-001.md).
         verification:
           type: command
-          command: "grep -qi 'process-model-001' personas/planner.md && grep -qi 'one-way' personas/planner.md && grep -qi 'process-model-001' personas/plan-author.md"
+          command: "cd ../.. && grep -qi 'process-model-001' personas/planner.md && grep -qi 'one-way' personas/planner.md && grep -qi 'process-model-001' personas/plan-author.md"
           expected_exit: 0
       - task_id: T-2.2
         block_type: build
@@ -145,7 +145,7 @@ goals:
           Cite process-model-001.md. Add tenets, do not restate the doc.
         verification:
           type: command
-          command: "grep -qi 'process-model-001' personas/plan-executor.md && grep -qi 'process-model-001' personas/cairn-maintainer.md"
+          command: "cd ../.. && grep -qi 'process-model-001' personas/plan-executor.md && grep -qi 'process-model-001' personas/cairn-maintainer.md"
           expected_exit: 0
     gates:
       - gate_id: GATE-G2
@@ -227,7 +227,7 @@ goals:
           bring it to the human as a gate).
         verification:
           type: command
-          command: "test -f plans/reversibility-doors/plan.yaml || (cd ../.. && cairn plan current plans/reversibility-doors/ 2>&1 | grep -qi reversibility)"
+          command: "cd ../.. && (test -f plans/reversibility-doors/plan.yaml || cairn plan current plans/reversibility-doors/ 2>&1 | grep -qi reversibility)"
           expected_exit: 0
     gates:
       - gate_id: GATE-G4
@@ -262,7 +262,7 @@ goals:
           planner persona. Name the unknowns as spikes.
         verification:
           type: command
-          command: "test -f plans/staleness/plan.yaml"
+          command: "cd ../.. && test -f plans/staleness/plan.yaml"
           expected_exit: 0
     gates:
       - gate_id: GATE-G5
@@ -301,7 +301,7 @@ goals:
           it parses.
         verification:
           type: command
-          command: "grep -qi 'migration\\|re-express\\|retire' .cairn/kb/decisions-001.md"
+          command: "cd ../.. && grep -qi 'migration\\|re-express\\|retire' .cairn/kb/decisions-001.md"
           expected_exit: 0
     gates:
       - gate_id: GATE-G6

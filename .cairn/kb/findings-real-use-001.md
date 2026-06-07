@@ -50,6 +50,25 @@ proceeded past one — because the navigator handed it a clean next task and gav
 no friction. A prompt instruction loses to the tool's own next-task output every
 time. The stop must be in the tool, not in the agent's discipline.
 
+## Finding: a plan can PARSE and still have broken verifications
+
+A plan that loads cleanly via `cairn plan current` can still fail at
+`cairn plan complete`, because parsing validates structure, not the
+verification commands' runtime behavior. Real case: verification commands used
+paths relative to the repo root, but the navigator runs them with cwd set to
+the plan's own directory. The commands referenced `.cairn/kb/...` and
+`personas/...` without a `cd` to the repo root, so they failed even though the
+files existed. "Parses" ≠ "its verifications run."
+
+Mitigations:
+- Plan authors: make every verification command's cwd explicit (e.g. `cd ../..`
+  to the repo root) and keep it consistent across the whole plan — one stray
+  command is enough to stall execution mid-plan.
+- A `cairn plan lint` (see below) should dry-run or at least statically check
+  that verification command paths resolve from the plan directory. This is the
+  highest-value lint rule: it catches the failure that only otherwise appears
+  when an executor is already mid-run.
+
 ## Finding: instruction paths and verification paths must agree
 
 A task whose instructions said "create `X/` subdirectory" but whose verification

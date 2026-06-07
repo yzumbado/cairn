@@ -91,7 +91,7 @@ goals:
           This is READ-ONLY. Do not change code yet.
         verification:
           type: command
-          command: "test -f .cairn/kb/current-gate-flow.md && grep -qi 'gate' .cairn/kb/current-gate-flow.md"
+          command: "cd ../.. && test -f .cairn/kb/current-gate-flow.md && grep -qi 'gate' .cairn/kb/current-gate-flow.md"
           expected_exit: 0
     gates:
       - gate_id: GATE-G1
@@ -290,7 +290,7 @@ goals:
             now stops at gates; a hollow verification is now visible in the log).
         verification:
           type: command
-          command: "test -f .cairn/kb/gate-enforcement-change.md"
+          command: "cd ../.. && test -f .cairn/kb/gate-enforcement-change.md"
           expected_exit: 0
     gates:
       - gate_id: GATE-G4

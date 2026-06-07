@@ -2,9 +2,14 @@
 **/*.rs.bk
 .DS_Store
 .cairn-test/
-.cairn/events.log
-**/.cairn/events.log
 *.swp
+
+# Event logs — the hash-chained ledger ("blockchain") + DAG source of truth.
+# These MUST travel for a fresh clone to resume a plan, so plan/ event logs are
+# TRACKED. Only the repo-root project log and experiment logs are ignored:
+#   - /.cairn/events.log : the cairn-genesis project's own run state (local)
+#   - /experiments/      : real-use experiments may contain private data (below)
+/.cairn/events.log
 
 # Local-only real-use experiments (contain private data; never committed).
 # Findings are abstracted into .cairn/kb/findings-real-use-001.md instead.

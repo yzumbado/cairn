@@ -11,6 +11,29 @@ else a fresh agent can see.
 
 ---
 
+## ⏱️ LIVE PROGRESS — read this first (updated 2026-06-07)
+
+The continuation plan (`plans/continuation/`) is **mid-execution**. The plan's
+event log now travels with the repo, so `cairn plan current plans/continuation/`
+should show you the true current position. As of this update:
+
+- **G1 — decision log** → ✅ DONE (`.cairn/kb/decisions-001.md`), GATE-G1 approved
+- **G2 — propagate design into personas** → ✅ DONE (4 personas), GATE-G2 approved
+- **G3 — gate enforcement build** → ✅ DONE. The gate-enforcement sub-plan
+  (`plans/gate-enforcement/`) ran to completion: gates now ENFORCE, verification
+  logging added. Shipped in commit `e6a5d6f`. **The tool now blocks at gates for
+  real** — including GATE-G3 of this very plan.
+- **GATE-G3** → ⏸️ AWAITING HUMAN APPROVAL. Run:
+  `cairn plan approve-gate plans/continuation/ GATE-G3`
+- **G4 — reversibility → doors** → NOT STARTED (next substantial build)
+- **G5 — staleness flagging** → NOT STARTED
+- **G6 — re-express legacy plan.yaml** → NOT STARTED
+
+If `cairn plan current` and this list ever disagree, trust the tool (the event
+log is the source of truth); this list is a human-readable convenience.
+
+---
+
 ## TL;DR — what changed since the genesis plan
 
 1. **The tool is built.** Goals 0 through the G3.5 infrastructure are done.

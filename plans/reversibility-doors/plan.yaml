@@ -1,0 +1,178 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Cairn — Build 2: Reversibility → Door Behavior
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# DESIGN SOURCE: .cairn/kb/process-model-001.md §4.
+#
+# DECISION RESOLVED: A one-way door does NOT need a first-class schema object.
+#   The existing `reversibility` field on Task is the source of truth. The door
+#   map is a projection (`cairn plan doors`), not a maintained artifact.
+#
+# DEPENDS ON: Build 1 (gate enforcement) — shipped and approved (GATE-G3).
+#
+# PATHS: verification commands run with cwd = this plan's directory.
+#   `cd ../..` reaches the repo root.
+#
+# PERSONA FOR GATES: human gates entered under cairn-maintainer.
+# ─────────────────────────────────────────────────────────────────────────────
+
+plan_id: reversibility-doors
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: "Yoel + coauthor (planner)"
+authored_date: "2026-06-08"
+license: Apache-2.0
+
+hypothesis: >
+  Wiring the existing reversibility field to navigator behavior gives Cairn
+  task-level human checkpoints without new schema objects — the agent
+  structurally cannot pass a one-way door without human approval.
+
+goals:
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G1 — Task-level door enforcement
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G1
+    title: "Wire reversibility:no to blocking behavior"
+    status: ready_for_execution
+    purpose: >
+      Extend enforcement from goal-boundary gates to individual tasks: when a
+      task has reversibility:no, the navigator blocks after that task completes,
+      requiring human approval before the next task begins.
+    verifiable_outcome: >
+      A task with reversibility:no causes the navigator to block and refuse to
+      present the next task until a DoorApproved event exists.
+    tasks:
+      - task_id: T-1.1
+        block_type: build
+        title: "Add DoorBlocked and DoorApproved event types"
+        reversibility: yes
+        instructions: |
+          In cairn-core/src/events.rs, add two EventPayload variants:
+            DoorBlocked { task_id: String }
+            DoorApproved { task_id: String }
+          Ensure old event logs still deserialize (no breaking change).
+        verification:
+          type: command
+          command: "cd ../.. && cargo build --workspace"
+          expected_exit: 0
+
+      - task_id: T-1.2
+        block_type: build
+        title: "Implement find_blocking_door in the navigator"
+        reversibility: yes
+        instructions: |
+          In cairn-cli/src/commands/plan.rs, add:
+            fn find_blocking_door(plan: &Plan, current_task_id: &str, events: &[Event]) -> Option<&Task>
+          Logic: if the task BEFORE the current task has reversibility:no AND no
+          DoorApproved { task_id } exists in the log, return it as blocking.
+          Wire into run_current: check find_blocking_door BEFORE find_blocking_gate.
+          If blocked, emit DoorBlocked (once) and print:
+            ═══ DOOR BLOCKED (one-way) ═══
+            Task [id] — [title] is irreversible.
+            Run: cairn plan approve-door <plan_dir> <task_id>
+        verification:
+          type: command
+          command: "cd ../.. && cargo build --workspace"
+          expected_exit: 0
+
+      - task_id: T-1.3
+        block_type: build
+        title: "Add cairn plan approve-door CLI command"
+        reversibility: yes
+        instructions: |
+          Add ApproveDoor { plan_dir, task_id } to PlanCommands.
+          Validation: task has reversibility:no, is completed, DoorBlocked
+          exists, DoorApproved does not yet exist. Emit DoorApproved { task_id }.
+        verification:
+          type: command
+          command: "cd ../.. && cargo build --workspace"
+          expected_exit: 0
+
+      - task_id: T-1.4
+        block_type: verify
+        title: "Tests for door enforcement"
+        reversibility: yes
+        instructions: |
+          Add tests proving:
+          1. reversibility:no blocks after task completes
+          2. DoorApproved releases the block
+          3. reversibility:yes does NOT block
+          4. reversibility:conditional blocks (safety asymmetry: uncertain = one-way)
+          All existing tests must still pass.
+        verification:
+          type: command
+          command: "cd ../.. && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings"
+          expected_exit: 0
+
+    gates:
+      - gate_id: GATE-G1
+        title: "Door enforcement works"
+        checklist:
+          - "reversibility:no blocks — proven by test"
+          - "reversibility:yes flows — proven by test"
+          - "DoorApproved releases — proven by test"
+          - "Existing gate enforcement has no regression"
+          - "All tests + clippy green"
+          - "HUMAN (cairn-maintainer): task-level doors behave as designed"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G2 — The door map projection
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G2
+    title: "Add cairn plan doors — derived door map"
+    status: ready_for_execution
+    purpose: >
+      Give the human a single command to see all one-way and unresolved doors
+      in a plan, with their approval status. Derived from task metadata — never
+      hand-maintained.
+    verifiable_outcome: >
+      `cairn plan doors <plan_dir>` lists tasks with reversibility:no or
+      conditional, showing approval status from the event log.
+    tasks:
+      - task_id: T-2.1
+        block_type: build
+        title: "Implement cairn plan doors"
+        reversibility: yes
+        instructions: |
+          Add Doors { plan_dir } to PlanCommands. Implementation:
+          1. Load plan + replay event log
+          2. Collect tasks where reversibility is No or Conditional
+          3. Check DoorApproved status in the log
+          4. Print table:
+            ═══ DOOR MAP ═══
+            Task      Reversibility  Status
+            T-1.1     no             ✓ approved
+            T-3.2     no             ⏸ pending
+            T-4.1     conditional    ⚠ unresolved
+          If no doors: "No one-way or conditional doors in this plan."
+        verification:
+          type: command
+          command: "cd ../.. && cargo build --workspace && cargo test --workspace"
+          expected_exit: 0
+
+      - task_id: T-2.2
+        block_type: build
+        title: "Conditional treated as one-way (safety asymmetry)"
+        reversibility: yes
+        instructions: |
+          When the navigator encounters a task with reversibility:conditional
+          during execution, treat it as one-way (block). In cairn plan doors,
+          flag as ⚠ unresolved. Add test confirming conditional blocks.
+        verification:
+          type: command
+          command: "cd ../.. && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings"
+          expected_exit: 0
+
+    gates:
+      - gate_id: GATE-G2
+        title: "Door map ships"
+        checklist:
+          - "cairn plan doors shows correct output for mixed reversibility"
+          - "conditional treated as one-way"
+          - "All tests + clippy green"
+          - "HUMAN (cairn-maintainer): projection is derived, not maintained"

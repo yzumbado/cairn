@@ -6,7 +6,7 @@ use clap::Subcommand;
 use cairn_core::event_log::EventLog;
 use cairn_core::events::{Event, EventPayload, VerificationResult};
 use cairn_core::graph::PlanGraph;
-use cairn_core::plan::{Gate, Goal, Plan, Verification};
+use cairn_core::plan::{Gate, Goal, Plan, Task, Verification};
 
 #[derive(Subcommand)]
 pub enum PlanCommands {
@@ -44,6 +44,18 @@ pub enum PlanCommands {
         /// The gate_id to approve
         gate_id: String,
     },
+    /// Approve a one-way door (task-level) that is currently blocking progress
+    ApproveDoor {
+        /// Path to the plan directory
+        plan_dir: PathBuf,
+        /// The task_id of the irreversible task to approve
+        task_id: String,
+    },
+    /// Show the door map — all one-way and conditional doors with their status
+    Doors {
+        /// Path to the plan directory
+        plan_dir: PathBuf,
+    },
 }
 
 impl PlanCommands {
@@ -55,6 +67,8 @@ impl PlanCommands {
             Self::Metrics { plan_dir } => run_metrics(&plan_dir),
             Self::Compare { path_a, path_b } => run_compare(&path_a, &path_b),
             Self::ApproveGate { plan_dir, gate_id } => run_approve_gate(&plan_dir, &gate_id),
+            Self::ApproveDoor { plan_dir, task_id } => run_approve_door(&plan_dir, &task_id),
+            Self::Doors { plan_dir } => run_doors(&plan_dir),
         }
     }
 }
@@ -99,6 +113,31 @@ fn run_current(plan_dir: &Path) -> Result<()> {
 
     match &graph.current_task {
         Some(task_id) => {
+            // Check for a blocking door (task-level) before gate (goal-level)
+            let blocking_door = find_blocking_door(&plan, task_id, &events);
+            if let Some(door_task) = blocking_door {
+                let already_blocked = events.iter().any(|e| {
+                    matches!(&e.payload, EventPayload::DoorBlocked { task_id } if task_id == &door_task.task_id)
+                });
+                if !already_blocked {
+                    log.append(EventPayload::DoorBlocked {
+                        task_id: door_task.task_id.clone(),
+                    })?;
+                }
+
+                println!("═══ DOOR BLOCKED (one-way) ═══");
+                println!();
+                println!("Task {} — {} is marked irreversible.", door_task.task_id, door_task.title);
+                println!("A human must approve before the plan can advance.");
+                println!();
+                println!(
+                    "Run: cairn plan approve-door {} {}",
+                    plan_dir.display(),
+                    door_task.task_id
+                );
+                return Ok(());
+            }
+
             // Check for a blocking gate before presenting the task
             let blocking_gate = find_blocking_gate(&plan, task_id, &events);
             if let Some(gate) = blocking_gate {
@@ -271,7 +310,34 @@ fn run_current(plan_dir: &Path) -> Result<()> {
             );
         }
         None => {
-            // Check if there's a gate to present
+            // Before declaring complete, check if any completed goal has unapproved gates
+            if let Some(gate) = find_any_unapproved_gate(&plan, &events) {
+                let already_opened = events.iter().any(|e| {
+                    matches!(&e.payload, EventPayload::GateOpened { gate_id } if gate_id == &gate.gate_id)
+                });
+                if !already_opened {
+                    log.append(EventPayload::GateOpened {
+                        gate_id: gate.gate_id.clone(),
+                    })?;
+                }
+
+                println!("═══ GATE BLOCKED ═══");
+                println!();
+                println!("Gate:  {} — {}", gate.gate_id, gate.title);
+                println!();
+                println!("Checklist:");
+                for item in &gate.checklist {
+                    println!("  • {}", item);
+                }
+                println!();
+                println!("The plan cannot advance until this gate is approved.");
+                println!(
+                    "After reviewing, run: cairn plan approve-gate {} {}",
+                    plan_dir.display(),
+                    gate.gate_id
+                );
+                return Ok(());
+            }
             println!("Plan complete.");
         }
     }
@@ -423,6 +489,33 @@ fn run_complete(plan_dir: &Path) -> Result<()> {
     }
 }
 
+/// Find a one-way door that currently blocks progress, if any.
+/// A door blocks when: the task immediately BEFORE the current task has
+/// reversibility:no (or conditional) AND no DoorApproved event exists for it.
+fn find_blocking_door<'a>(plan: &'a Plan, current_task_id: &str, events: &[Event]) -> Option<&'a Task> {
+    let all_tasks: Vec<&Task> = plan.goals.iter().flat_map(|g| &g.tasks).collect();
+    let current_idx = all_tasks.iter().position(|t| t.task_id == current_task_id)?;
+    if current_idx == 0 {
+        return None;
+    }
+    let prev_task = all_tasks[current_idx - 1];
+    let dominated = matches!(
+        prev_task.reversibility,
+        Some(cairn_core::plan::Reversibility::No) | Some(cairn_core::plan::Reversibility::Conditional)
+    );
+    if !dominated {
+        return None;
+    }
+    let approved = events.iter().any(|e| {
+        matches!(&e.payload, EventPayload::DoorApproved { task_id } if task_id == &prev_task.task_id)
+    });
+    if approved {
+        None
+    } else {
+        Some(prev_task)
+    }
+}
+
 /// Find the gate that currently blocks progress, if any.
 /// A gate blocks when: the current task is the first task of a goal, and the
 /// PREVIOUS goal has gates without matching GateApproved events in the log.
@@ -453,41 +546,199 @@ fn find_blocking_gate<'a>(plan: &'a Plan, current_task_id: &str, events: &[Event
     None
 }
 
+/// Find any unapproved gate on a goal whose tasks are ALL complete.
+/// Used at end-of-plan: when no current task remains, check if any completed
+/// goal still has gates awaiting approval.
+fn find_any_unapproved_gate<'a>(plan: &'a Plan, events: &[Event]) -> Option<&'a Gate> {
+    let approved_gates: std::collections::HashSet<&str> = events
+        .iter()
+        .filter_map(|e| {
+            if let EventPayload::GateApproved { gate_id } = &e.payload {
+                Some(gate_id.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    let completed_tasks: std::collections::HashSet<&str> = events
+        .iter()
+        .filter_map(|e| {
+            if let EventPayload::TaskCompleted { task_id } = &e.payload {
+                Some(task_id.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    for goal in &plan.goals {
+        let all_complete = !goal.tasks.is_empty()
+            && goal.tasks.iter().all(|t| completed_tasks.contains(t.task_id.as_str()));
+        if all_complete {
+            if let Some(gate) = goal.gates.iter().find(|g| !approved_gates.contains(g.gate_id.as_str())) {
+                return Some(gate);
+            }
+        }
+    }
+    None
+}
+
 fn run_approve_gate(plan_dir: &Path, gate_id: &str) -> Result<()> {
     let plan = load_plan(plan_dir)?;
     let mut log = open_event_log(plan_dir)?;
     let events = log.replay()?;
     let graph = PlanGraph::build(&plan, &events);
 
-    let current_task_id = graph
-        .current_task
-        .as_ref()
-        .context("No current task — plan may be complete")?;
+    // Check mid-plan gate (goal transition)
+    if let Some(current_task_id) = graph.current_task.as_ref() {
+        let blocking_gate = find_blocking_gate(&plan, current_task_id, &events);
+        if let Some(gate) = blocking_gate {
+            if gate.gate_id == gate_id {
+                log.append(EventPayload::GateApproved {
+                    gate_id: gate_id.to_string(),
+                })?;
+                println!("Gate {} approved.", gate_id);
+                return Ok(());
+            } else {
+                anyhow::bail!(
+                    "Gate {} is not the currently-blocking gate. Blocking gate: {}",
+                    gate_id,
+                    gate.gate_id
+                );
+            }
+        }
+    }
 
-    // Verify this gate_id is the currently-blocking gate
-    let blocking_gate = find_blocking_gate(&plan, current_task_id, &events);
-    match blocking_gate {
-        Some(gate) if gate.gate_id == gate_id => {
+    // Check end-of-plan gate (all tasks complete, gate unapproved)
+    if let Some(gate) = find_any_unapproved_gate(&plan, &events) {
+        if gate.gate_id == gate_id {
             log.append(EventPayload::GateApproved {
                 gate_id: gate_id.to_string(),
             })?;
             println!("Gate {} approved.", gate_id);
-            Ok(())
-        }
-        Some(gate) => {
+            return Ok(());
+        } else {
             anyhow::bail!(
                 "Gate {} is not the currently-blocking gate. Blocking gate: {}",
                 gate_id,
                 gate.gate_id
             );
         }
-        None => {
-            anyhow::bail!(
-                "No gate is currently blocking progress. Gate {} cannot be approved now.",
-                gate_id
-            );
-        }
     }
+
+    anyhow::bail!(
+        "No gate is currently blocking progress. Gate {} cannot be approved now.",
+        gate_id
+    );
+}
+
+fn run_doors(plan_dir: &Path) -> Result<()> {
+    let plan = load_plan(plan_dir)?;
+    let log = open_event_log(plan_dir)?;
+    let events = log.replay()?;
+
+    let doors: Vec<_> = plan
+        .goals
+        .iter()
+        .flat_map(|g| &g.tasks)
+        .filter(|t| {
+            matches!(
+                t.reversibility,
+                Some(cairn_core::plan::Reversibility::No)
+                    | Some(cairn_core::plan::Reversibility::Conditional)
+            )
+        })
+        .collect();
+
+    if doors.is_empty() {
+        println!("No one-way or conditional doors in this plan.");
+        return Ok(());
+    }
+
+    println!("═══ DOOR MAP ═══");
+    println!();
+    println!(
+        "{:<12} {:<14} Status",
+        "Task", "Reversibility"
+    );
+
+    for task in &doors {
+        let rev_label = match &task.reversibility {
+            Some(cairn_core::plan::Reversibility::No) => "no",
+            Some(cairn_core::plan::Reversibility::Conditional) => "conditional",
+            _ => unreachable!(),
+        };
+
+        let approved = events.iter().any(|e| {
+            matches!(&e.payload, EventPayload::DoorApproved { task_id } if task_id == &task.task_id)
+        });
+
+        let status = if approved {
+            "✓ approved"
+        } else {
+            match &task.reversibility {
+                Some(cairn_core::plan::Reversibility::Conditional) => "⚠ unresolved",
+                _ => "⏸ pending",
+            }
+        };
+
+        println!("{:<12} {:<14} {}", task.task_id, rev_label, status);
+    }
+
+    Ok(())
+}
+
+fn run_approve_door(plan_dir: &Path, task_id: &str) -> Result<()> {
+    let plan = load_plan(plan_dir)?;
+    let mut log = open_event_log(plan_dir)?;
+    let events = log.replay()?;
+
+    // Verify the task exists and has reversibility:no or conditional
+    let task = plan
+        .goals
+        .iter()
+        .flat_map(|g| &g.tasks)
+        .find(|t| t.task_id == task_id)
+        .with_context(|| format!("Task {} not found in plan", task_id))?;
+
+    let dominated = matches!(
+        task.reversibility,
+        Some(cairn_core::plan::Reversibility::No) | Some(cairn_core::plan::Reversibility::Conditional)
+    );
+    if !dominated {
+        anyhow::bail!("Task {} does not have reversibility:no or conditional", task_id);
+    }
+
+    // Verify it is completed
+    let completed = events.iter().any(|e| {
+        matches!(&e.payload, EventPayload::TaskCompleted { task_id: tid } if tid == task_id)
+    });
+    if !completed {
+        anyhow::bail!("Task {} has not been completed yet", task_id);
+    }
+
+    // Verify DoorBlocked exists
+    let blocked = events.iter().any(|e| {
+        matches!(&e.payload, EventPayload::DoorBlocked { task_id: tid } if tid == task_id)
+    });
+    if !blocked {
+        anyhow::bail!("No DoorBlocked event exists for task {}", task_id);
+    }
+
+    // Verify not already approved
+    let already_approved = events.iter().any(|e| {
+        matches!(&e.payload, EventPayload::DoorApproved { task_id: tid } if tid == task_id)
+    });
+    if already_approved {
+        anyhow::bail!("Door for task {} is already approved", task_id);
+    }
+
+    log.append(EventPayload::DoorApproved {
+        task_id: task_id.to_string(),
+    })?;
+    println!("Door approved for {}.", task_id);
+    Ok(())
 }
 
 fn run_metrics(plan_dir: &Path) -> Result<()> {

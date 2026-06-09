@@ -32,6 +32,12 @@ pub enum EventPayload {
     GateApproved {
         gate_id: String,
     },
+    DoorBlocked {
+        task_id: String,
+    },
+    DoorApproved {
+        task_id: String,
+    },
     BlockEntered {
         block_id: String,
         tokens_start: Option<u64>,

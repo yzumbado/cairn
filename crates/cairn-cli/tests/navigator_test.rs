@@ -835,3 +835,385 @@ fn old_events_without_new_fields_still_deserialize() {
         panic!("Failed to deserialize old TaskVerified format");
     }
 }
+
+#[test]
+fn door_enforcement_blocks_irreversible_task() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: door-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Door enforcement works"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: decide
+        title: "Irreversible decision"
+        instructions: "Make a choice"
+        reversibility: "no"
+        verification:
+          type: file_exists
+          path: decision.md
+      - task_id: T-2
+        block_type: build
+        title: "Build after decision"
+        instructions: "Continue"
+        reversibility: "yes"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("decision.md"), "chose A").unwrap();
+
+    // 1. Initialize + show T-1
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("T-1"));
+
+    // 2. Complete T-1 (irreversible task)
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Task T-1 complete"));
+
+    // 3. plan current should BLOCK (door, not gate)
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("DOOR BLOCKED"))
+        .stdout(predicate::str::contains("T-1"))
+        .stdout(predicate::str::contains("approve-door"))
+        .stdout(predicate::str::contains("T-2").not());
+
+    // 4. Approve the door
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args([
+            "plan",
+            "approve-door",
+            dir.path().to_str().unwrap(),
+            "T-1",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Door approved for T-1"));
+
+    // 5. plan current should now show T-2
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("T-2"));
+
+    // 6. Verify events
+    let log_path = dir.path().join(".cairn").join("events.log");
+    let log = cairn_core::event_log::EventLog::open(&log_path).unwrap();
+    let events = log.replay().unwrap();
+
+    let has_door_blocked = events.iter().any(|e| {
+        matches!(
+            &e.payload,
+            cairn_core::events::EventPayload::DoorBlocked { task_id }
+            if task_id == "T-1"
+        )
+    });
+    let has_door_approved = events.iter().any(|e| {
+        matches!(
+            &e.payload,
+            cairn_core::events::EventPayload::DoorApproved { task_id }
+            if task_id == "T-1"
+        )
+    });
+    assert!(has_door_blocked, "DoorBlocked event not found");
+    assert!(has_door_approved, "DoorApproved event not found");
+}
+
+#[test]
+fn reversibility_yes_does_not_block() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: no-block-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Reversible tasks flow"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Reversible task"
+        instructions: "Do thing"
+        reversibility: "yes"
+        verification:
+          type: file_exists
+          path: out.txt
+      - task_id: T-2
+        block_type: build
+        title: "Next task"
+        instructions: "Continue"
+        reversibility: "yes"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("out.txt"), "done").unwrap();
+
+    // Initialize + complete T-1
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    // T-2 should appear immediately — no door block
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("T-2"))
+        .stdout(predicate::str::contains("DOOR BLOCKED").not());
+}
+
+#[test]
+fn reversibility_conditional_blocks_like_one_way() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: conditional-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Conditional = one-way (safety asymmetry)"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Conditional task"
+        instructions: "Uncertain reversibility"
+        reversibility: "conditional"
+        verification:
+          type: file_exists
+          path: out.txt
+      - task_id: T-2
+        block_type: build
+        title: "Next"
+        instructions: "Continue"
+        reversibility: "yes"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("out.txt"), "done").unwrap();
+
+    // Initialize + complete T-1
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    // Should block — conditional treated as one-way
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("DOOR BLOCKED"))
+        .stdout(predicate::str::contains("T-1"));
+}
+
+#[test]
+fn end_of_plan_gate_blocks_completion() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: end-gate-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "End-of-plan gates block"
+goals:
+  - goal_id: G1
+    title: "Only Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "The task"
+        instructions: "Do it"
+        reversibility: "yes"
+        verification:
+          type: file_exists
+          path: out.txt
+    gates:
+      - gate_id: GATE-G1
+        title: "Final review"
+        checklist:
+          - "Everything looks good"
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("out.txt"), "done").unwrap();
+
+    // Initialize + complete T-1
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("T-1"));
+
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Task T-1 complete"));
+
+    // plan current should block at the gate, NOT say "Plan complete"
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("GATE BLOCKED"))
+        .stdout(predicate::str::contains("GATE-G1"))
+        .stdout(predicate::str::contains("Final review"))
+        .stdout(predicate::str::contains("Plan complete").not());
+}
+
+#[test]
+fn end_of_plan_gate_approved_allows_completion() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: end-gate-approve-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Approved end gate allows completion"
+goals:
+  - goal_id: G1
+    title: "Only Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "The task"
+        instructions: "Do it"
+        reversibility: "yes"
+        verification:
+          type: file_exists
+          path: out.txt
+    gates:
+      - gate_id: GATE-G1
+        title: "Final review"
+        checklist:
+          - "Everything looks good"
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("out.txt"), "done").unwrap();
+
+    // Initialize + complete T-1
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    // Hit the gate (emits GateOpened)
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("GATE BLOCKED"));
+
+    // Approve the gate
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args([
+            "plan",
+            "approve-gate",
+            dir.path().to_str().unwrap(),
+            "GATE-G1",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Gate GATE-G1 approved"));
+
+    // Now plan current should say "Plan complete"
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Plan complete."));
+}

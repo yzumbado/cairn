@@ -960,6 +960,7 @@ fn run_metrics(plan_dir: &Path) -> Result<()> {
             EventPayload::ContextQueried { .. } => context_queries += 1,
             EventPayload::TaskHalted { .. } => task_halts += 1,
             EventPayload::GateApproved { .. } => gate_approvals += 1,
+            EventPayload::DoorApproved { .. } => gate_approvals += 1,
             EventPayload::TaskVerified { task_id, result, .. } => {
                 verify_total += 1;
                 if matches!(result, VerificationResult::Pass) && !verified_tasks.contains(task_id) {

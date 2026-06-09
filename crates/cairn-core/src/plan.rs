@@ -177,6 +177,15 @@ pub struct RoleCard {
     pub win_condition: String,
 }
 
+/// Roles declared in a plan for two-party enforcement.
+/// The executor cannot approve gates/doors — only the approver role can.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub struct PlanRoles {
+    pub executor: String,
+    pub approver: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub struct Plan {
@@ -190,6 +199,8 @@ pub struct Plan {
     pub hypothesis: String,
     #[serde(default)]
     pub goals: Vec<Goal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roles: Option<PlanRoles>,
 }
 
 #[cfg(test)]
@@ -236,6 +247,7 @@ mod tests {
             license: "Apache-2.0".to_string(),
             hypothesis: "Testing works".to_string(),
             goals: vec![sample_goal()],
+            roles: None,
         }
     }
 

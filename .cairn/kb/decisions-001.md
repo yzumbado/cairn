@@ -167,3 +167,43 @@ from them is what must travel.
 
 See: `findings-real-use-001.md`, `journal/CONTEXT_LETTER-001.md` §"A note on
 what is committed."
+
+
+---
+
+## D8. Two-party enforcement — executor cannot self-approve (2026-06-08)
+
+**Decision:** The binary rejects gate/door approval when the approver matches
+the plan's executor role. Plans opt-in by declaring `roles: { executor, approver }`.
+Enforcement is in the binary; the event schema is permissive (Option fields).
+
+**Alternatives considered:**
+- Prompt-based ("tell the agent to stop at gates") — proven to fail live.
+- Interactive terminal confirmation — agents can type YES too.
+- Signed identity (Midway token, cryptographic proof) — full tamper-proofing.
+
+**Why this won:** Structural impossibility > behavioral compliance. Prompt
+discipline loses to tool output. The simplest structural mechanism (string
+comparison of role) catches the honest case (agent naturally uses its own role).
+Full tamper-proofing deferred — this is not a security boundary, it's an
+accidental-self-approval prevention mechanism.
+
+See: `process-model-001.md` §4 "Two-party enforcement."
+
+**Known limitations (future roadmap):**
+1. **Case-sensitive string match** — `--approved-by Agent` (capitalized) bypasses
+   the check against `executor: agent`. Future: normalize to lowercase before
+   comparison.
+2. **No identity verification** — the binary trusts `--approved-by` is truthful.
+   An agent could pass `--approved-by human` and lie. Future: tie to signed
+   identity (Midway session, process PID check, or session token).
+3. **Not always-required** — `approved_by` is `Option` in the event schema for
+   backward compat with pre-enforcement event logs. Future (post-v1): consider
+   making it required in the schema once all plans have roles.
+4. **Two roles only** — the current model is executor/approver (two parties).
+   Future: support N-party (reviewer, auditor) if workflows require it.
+5. **No process-level enforcement** — the binary checks the string flag but
+   doesn't verify the CALLING PROCESS is actually a different entity. Future:
+   session-based separation (reject approval from same PID/session that last ran
+   `plan current`).
+

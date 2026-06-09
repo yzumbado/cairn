@@ -34,6 +34,10 @@ authored_by: "Yoel + coauthor (planner)"
 authored_date: "2026-06-09"
 license: Apache-2.0
 
+roles:
+  executor: agent
+  approver: human
+
 hypothesis: >
   Hash-based change detection on knowledge-base entries tells the human "these
   docs may be stale — review them," eliminating the manual remembering that

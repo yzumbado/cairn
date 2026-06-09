@@ -46,6 +46,9 @@ pub enum PlanCommands {
         /// Optional feedback message to record with the approval
         #[arg(long)]
         feedback: Option<String>,
+        /// Identity of the approver (required if plan declares roles)
+        #[arg(long)]
+        approved_by: Option<String>,
     },
     /// Approve a one-way door (task-level) that is currently blocking progress
     ApproveDoor {
@@ -56,6 +59,9 @@ pub enum PlanCommands {
         /// Optional feedback message to record with the approval
         #[arg(long)]
         feedback: Option<String>,
+        /// Identity of the approver (required if plan declares roles)
+        #[arg(long)]
+        approved_by: Option<String>,
     },
     /// Show the door map — all one-way and conditional doors with their status
     Doors {
@@ -77,8 +83,8 @@ impl PlanCommands {
             Self::Complete { plan_dir } => run_complete(&plan_dir),
             Self::Metrics { plan_dir } => run_metrics(&plan_dir),
             Self::Compare { path_a, path_b } => run_compare(&path_a, &path_b),
-            Self::ApproveGate { plan_dir, gate_id, feedback } => run_approve_gate(&plan_dir, &gate_id, feedback.as_deref()),
-            Self::ApproveDoor { plan_dir, task_id, feedback } => run_approve_door(&plan_dir, &task_id, feedback.as_deref()),
+            Self::ApproveGate { plan_dir, gate_id, feedback, approved_by } => run_approve_gate(&plan_dir, &gate_id, feedback.as_deref(), approved_by.as_deref()),
+            Self::ApproveDoor { plan_dir, task_id, feedback, approved_by } => run_approve_door(&plan_dir, &task_id, feedback.as_deref(), approved_by.as_deref()),
             Self::Doors { plan_dir } => run_doors(&plan_dir),
             Self::Stale { plan_dir } => run_stale(&plan_dir),
         }
@@ -260,10 +266,10 @@ fn run_current(plan_dir: &Path) -> Result<()> {
             // Show previous gate/door feedback if present
             let last_feedback: Option<(&str, &str)> = events.iter().rev().find_map(|e| {
                 match &e.payload {
-                    EventPayload::GateApproved { gate_id, feedback: Some(fb) } => {
+                    EventPayload::GateApproved { gate_id, feedback: Some(fb), .. } => {
                         Some((gate_id.as_str(), fb.as_str()))
                     }
-                    EventPayload::DoorApproved { task_id: tid, feedback: Some(fb) } => {
+                    EventPayload::DoorApproved { task_id: tid, feedback: Some(fb), .. } => {
                         Some((tid.as_str(), fb.as_str()))
                     }
                     _ => None,
@@ -613,11 +619,32 @@ fn find_any_unapproved_gate<'a>(plan: &'a Plan, events: &[Event]) -> Option<&'a 
     None
 }
 
-fn run_approve_gate(plan_dir: &Path, gate_id: &str, feedback: Option<&str>) -> Result<()> {
+fn run_approve_gate(plan_dir: &Path, gate_id: &str, feedback: Option<&str>, approved_by: Option<&str>) -> Result<()> {
     let plan = load_plan(plan_dir)?;
     let mut log = open_event_log(plan_dir)?;
     let events = log.replay()?;
     let graph = PlanGraph::build(&plan, &events);
+
+    // Two-party enforcement: if the plan declares roles, the approver must differ from the executor
+    if let Some(roles) = &plan.roles {
+        let approver = approved_by.unwrap_or("unknown");
+        if approver == roles.executor {
+            anyhow::bail!(
+                "Two-party enforcement: approver '{}' cannot be the same as the executor role '{}'. \
+                 A different entity must approve gates.",
+                approver,
+                roles.executor
+            );
+        }
+        if approved_by.is_none() {
+            anyhow::bail!(
+                "This plan requires --approved-by (plan declares roles: executor='{}', approver='{}'). \
+                 The binary cannot verify two-party enforcement without knowing who is approving.",
+                roles.executor,
+                roles.approver
+            );
+        }
+    }
 
     // Check mid-plan gate (goal transition)
     if let Some(current_task_id) = graph.current_task.as_ref() {
@@ -627,6 +654,7 @@ fn run_approve_gate(plan_dir: &Path, gate_id: &str, feedback: Option<&str>) -> R
                 log.append(EventPayload::GateApproved {
                     gate_id: gate_id.to_string(),
                     feedback: feedback.map(|s| s.to_string()),
+                    approved_by: approved_by.map(|s| s.to_string()),
                 })?;
                 println!("Gate {} approved.", gate_id);
                 return Ok(());
@@ -646,6 +674,7 @@ fn run_approve_gate(plan_dir: &Path, gate_id: &str, feedback: Option<&str>) -> R
             log.append(EventPayload::GateApproved {
                 gate_id: gate_id.to_string(),
                 feedback: feedback.map(|s| s.to_string()),
+                approved_by: approved_by.map(|s| s.to_string()),
             })?;
             println!("Gate {} approved.", gate_id);
             return Ok(());
@@ -802,10 +831,31 @@ fn run_doors(plan_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn run_approve_door(plan_dir: &Path, task_id: &str, feedback: Option<&str>) -> Result<()> {
+fn run_approve_door(plan_dir: &Path, task_id: &str, feedback: Option<&str>, approved_by: Option<&str>) -> Result<()> {
     let plan = load_plan(plan_dir)?;
     let mut log = open_event_log(plan_dir)?;
     let events = log.replay()?;
+
+    // Two-party enforcement: if the plan declares roles, the approver must differ from the executor
+    if let Some(roles) = &plan.roles {
+        let approver = approved_by.unwrap_or("unknown");
+        if approver == roles.executor {
+            anyhow::bail!(
+                "Two-party enforcement: approver '{}' cannot be the same as the executor role '{}'. \
+                 A different entity must approve doors.",
+                approver,
+                roles.executor
+            );
+        }
+        if approved_by.is_none() {
+            anyhow::bail!(
+                "This plan requires --approved-by (plan declares roles: executor='{}', approver='{}'). \
+                 The binary cannot verify two-party enforcement without knowing who is approving.",
+                roles.executor,
+                roles.approver
+            );
+        }
+    }
 
     // Verify the task exists and has reversibility:no or conditional
     let task = plan
@@ -850,6 +900,7 @@ fn run_approve_door(plan_dir: &Path, task_id: &str, feedback: Option<&str>) -> R
     log.append(EventPayload::DoorApproved {
         task_id: task_id.to_string(),
         feedback: feedback.map(|s| s.to_string()),
+        approved_by: approved_by.map(|s| s.to_string()),
     })?;
     println!("Door approved for {}.", task_id);
     Ok(())

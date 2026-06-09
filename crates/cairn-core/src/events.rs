@@ -39,6 +39,8 @@ pub enum EventPayload {
         gate_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         feedback: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approved_by: Option<String>,
     },
     DoorBlocked {
         task_id: String,
@@ -47,6 +49,8 @@ pub enum EventPayload {
         task_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         feedback: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approved_by: Option<String>,
     },
     BlockEntered {
         block_id: String,

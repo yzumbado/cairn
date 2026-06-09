@@ -75,6 +75,7 @@ fn arb_plan() -> impl Strategy<Value = Plan> {
         license: "Apache-2.0".to_string(),
         hypothesis: "Testing".to_string(),
         goals,
+        roles: None,
     })
 }
 

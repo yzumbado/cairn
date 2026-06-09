@@ -1625,3 +1625,188 @@ goals:
         .stdout(predicate::str::contains("Removed"))
         .stdout(predicate::str::contains("doc.md"));
 }
+
+
+#[test]
+fn two_party_enforcement_rejects_executor_self_approval() {
+    let dir = TempDir::new().unwrap();
+
+    // Plan with roles declared — executor cannot approve
+    let plan = r#"plan_id: two-party-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Two-party enforcement works"
+roles:
+  executor: agent
+  approver: human
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "The task"
+        instructions: "Do it"
+        reversibility: "yes"
+        verification:
+          type: file_exists
+          path: out.txt
+    gates:
+      - gate_id: GATE-G1
+        title: "Review"
+        checklist:
+          - "Looks good"
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("out.txt"), "done").unwrap();
+
+    // Initialize + complete T-1
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    // Gate should be blocking
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("GATE BLOCKED"));
+
+    // Executor tries to self-approve → REJECTED
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args([
+            "plan",
+            "approve-gate",
+            dir.path().to_str().unwrap(),
+            "GATE-G1",
+            "--approved-by",
+            "agent",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("Two-party enforcement"));
+
+    // Approve without --approved-by when roles are declared → REJECTED
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args([
+            "plan",
+            "approve-gate",
+            dir.path().to_str().unwrap(),
+            "GATE-G1",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("requires --approved-by"));
+
+    // Human approves → ACCEPTED
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args([
+            "plan",
+            "approve-gate",
+            dir.path().to_str().unwrap(),
+            "GATE-G1",
+            "--approved-by",
+            "human",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Gate GATE-G1 approved"));
+
+    // Plan should now be complete
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Plan complete."));
+}
+
+#[test]
+fn plan_without_roles_allows_approval_without_approved_by() {
+    let dir = TempDir::new().unwrap();
+
+    // Plan WITHOUT roles — backward compat, no enforcement
+    let plan = r#"plan_id: no-roles-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Backward compat"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "The task"
+        instructions: "Do it"
+        reversibility: "yes"
+        verification:
+          type: file_exists
+          path: out.txt
+    gates:
+      - gate_id: GATE-G1
+        title: "Review"
+        checklist:
+          - "Looks good"
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("out.txt"), "done").unwrap();
+
+    // Initialize + complete T-1
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
+
+    // Gate blocks
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("GATE BLOCKED"));
+
+    // Approve without --approved-by → works (no roles = no enforcement)
+    Command::cargo_bin("cairn")
+        .unwrap()
+        .args([
+            "plan",
+            "approve-gate",
+            dir.path().to_str().unwrap(),
+            "GATE-G1",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Gate GATE-G1 approved"));
+}

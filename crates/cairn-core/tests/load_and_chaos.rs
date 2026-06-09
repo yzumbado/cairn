@@ -31,6 +31,7 @@ fn generate_large_plan(task_count: usize) -> Plan {
         authored_date: "2026-01-01".to_string(),
         license: "Apache-2.0".to_string(),
         hypothesis: "Load test".to_string(),
+        roles: None,
         goals: vec![Goal {
             goal_id: "G1".to_string(),
             title: "Load test goal".to_string(),

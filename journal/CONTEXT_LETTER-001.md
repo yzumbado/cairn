@@ -37,7 +37,7 @@ say "Plan complete."
 - **End-of-plan gate fix** (gates on the final goal now correctly block instead
   of silently passing)
 
-**Test count:** 49 tests passing, clippy clean.
+**Test count:** 54 tests passing, clippy clean.
 
 **What's next:** Goals 8–12 from the genesis plan (opaque handles, visualization,
 personas/adapter, self-hosting, launch) each get their own brainstorm→plan→execute
@@ -52,7 +52,7 @@ log is the source of truth); this list is a human-readable convenience.
 ## TL;DR — what changed since the genesis plan
 
 1. **The tool is built.** Goals 0 through the G3.5 infrastructure are done.
-   `cargo test --workspace` passes (35 tests). If the README ever disagrees with
+   `cargo test --workspace` passes (54 tests). If the README ever disagrees with
    that, trust `cargo test` and this letter.
 
 2. **The first real-use / A/B exercise is DONE** — not pending. The genesis

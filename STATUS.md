@@ -2,7 +2,7 @@
 
 > One picture of what we are building, why it works, and where everything
 > stands right now. This doc exists to keep the human and the agent looking at
-> the same map. Last updated: 2026-06-02.
+> the same map. Last updated: 2026-06-09.
 
 ---
 

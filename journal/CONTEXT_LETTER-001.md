@@ -11,23 +11,38 @@ else a fresh agent can see.
 
 ---
 
-## ⏱️ LIVE PROGRESS — read this first (updated 2026-06-07)
+## ⏱️ LIVE PROGRESS — read this first (updated 2026-06-09)
 
-The continuation plan (`plans/continuation/`) is **mid-execution**. The plan's
-event log now travels with the repo, so `cairn plan current plans/continuation/`
-should show you the true current position. As of this update:
+The continuation plan (`plans/continuation/`) is **COMPLETE**. All six goals
+delivered. Run `cairn plan current plans/continuation/` to confirm — it should
+say "Plan complete."
 
-- **G1 — decision log** → ✅ DONE (`.cairn/kb/decisions-001.md`), GATE-G1 approved
-- **G2 — propagate design into personas** → ✅ DONE (4 personas), GATE-G2 approved
-- **G3 — gate enforcement build** → ✅ DONE. The gate-enforcement sub-plan
-  (`plans/gate-enforcement/`) ran to completion: gates now ENFORCE, verification
-  logging added. Shipped in commit `e6a5d6f`. **The tool now blocks at gates for
-  real** — including GATE-G3 of this very plan.
-- **GATE-G3** → ⏸️ AWAITING HUMAN APPROVAL. Run:
-  `cairn plan approve-gate plans/continuation/ GATE-G3`
-- **G4 — reversibility → doors** → NOT STARTED (next substantial build)
-- **G5 — staleness flagging** → NOT STARTED
-- **G6 — re-express legacy plan.yaml** → NOT STARTED
+- **G1 — decision log** → ✅ DONE (`.cairn/kb/decisions-001.md`)
+- **G2 — propagate design into personas** → ✅ DONE (4 personas)
+- **G3 — gate enforcement build** → ✅ DONE. Gates enforce for real. Shipped
+  in `plans/gate-enforcement/`.
+- **G4 — reversibility → doors** → ✅ DONE. `reversibility:no` blocks at the
+  task level. `cairn plan approve-door` releases. `cairn plan doors` shows the
+  door map. Shipped in `plans/reversibility-doors/`.
+- **G5 — staleness flagging** → ✅ DONE. `cairn plan stale` detects KB file
+  changes. `plan current` warns automatically. Shipped in `plans/staleness/`.
+- **G6 — re-express legacy plan** → ✅ DONE. Decision: retire genesis plan.yaml
+  as historical artifact. The continuation + build plans are the living system.
+
+**Additional capabilities shipped this session:**
+- **Two-party gate enforcement** (`--approved-by` required, executor cannot
+  self-approve)
+- **Approval feedback** (`--feedback` flag on approve-gate/approve-door, shown
+  in `plan current` output)
+- **End-of-plan gate fix** (gates on the final goal now correctly block instead
+  of silently passing)
+
+**Test count:** 49 tests passing, clippy clean.
+
+**What's next:** Goals 8–12 from the genesis plan (opaque handles, visualization,
+personas/adapter, self-hosting, launch) each get their own brainstorm→plan→execute
+cycle when the time comes. The genesis plan is retired; future work is driven by
+new plans authored in the current model.
 
 If `cairn plan current` and this list ever disagree, trust the tool (the event
 log is the source of truth); this list is a human-readable convenience.

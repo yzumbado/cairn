@@ -207,3 +207,29 @@ See: `process-model-001.md` §4 "Two-party enforcement."
    session-based separation (reject approval from same PID/session that last ran
    `plan current`).
 
+
+
+## Decision: Retire the genesis plan.yaml (2026-06-09)
+
+**Decision:** Retire `plan.yaml` (the genesis 12-goal linear plan) as a
+historical artifact. Do not re-express it in the new language.
+
+**Considered:**
+- Re-express goal by goal in the new language (doors, gates, reversibility) →
+  produces a document nobody will execute. The remaining goals (8–12) will each
+  get their own brainstorm→plan→execute cycle when the time comes.
+- Retire and annotate as legacy → honest about what it is (historical record of
+  how the project started), avoids creating a stale artifact.
+
+**Why retire wins:** A re-expressed plan that can't be run is exactly what rots.
+The continuation plan + build sub-plans are the living system. Future goals get
+their own plans when their time comes — just like Builds 1–3 did. The genesis
+plan served its purpose (drove Goals 0–4) and is now superseded by the process
+model and the continuation plan. Keep it committed as historical record.
+
+**What this means:**
+- `plan.yaml` stays in the repo, annotated with a header marking it legacy
+- `plans/continuation/plan.yaml` remains the active meta-plan
+- Goals 8–12 (opaque handles, visualization, personas/adapter, self-hosting,
+  launch) each get their own cycle when their time arrives
+- The project now fully describes itself in its own model

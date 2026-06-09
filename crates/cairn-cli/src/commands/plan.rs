@@ -129,6 +129,28 @@ fn run_current(plan_dir: &Path) -> Result<()> {
     let events = log.replay()?;
     let graph = PlanGraph::build(&plan, &events);
 
+    // Staleness warning: check KB files vs last StaleCheck (non-blocking)
+    let last_stale_check: Option<&Vec<FileHash>> = events.iter().rev().find_map(|e| {
+        if let EventPayload::StaleCheck { hashes } = &e.payload {
+            Some(hashes)
+        } else {
+            None
+        }
+    });
+    if let Some(prev_hashes) = last_stale_check {
+        let repo_root = plan_dir.join("../..").canonicalize().unwrap_or_else(|_| plan_dir.to_path_buf());
+        let current_hashes = hash_kb_files(&repo_root);
+        let prev_map: std::collections::HashMap<&str, &str> =
+            prev_hashes.iter().map(|fh| (fh.path.as_str(), fh.sha256.as_str())).collect();
+        let changed_count = current_hashes.iter().filter(|fh| {
+            prev_map.get(fh.path.as_str()).map(|&h| h != fh.sha256).unwrap_or(true)
+        }).count();
+        if changed_count > 0 {
+            println!("⚠ {} KB file(s) changed since last check — run cairn plan stale for details.", changed_count);
+            println!();
+        }
+    }
+
     match &graph.current_task {
         Some(task_id) => {
             // Check for a blocking door (task-level) before gate (goal-level)

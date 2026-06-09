@@ -122,6 +122,31 @@ responder. Triage: re-plan from the report, route to brainstorm (understanding
 gap), or escalate to the human (values/novel problem). Classification is your
 judgment — the executor only detects and describes.
 
+**Always declare roles in new plans.** Every plan you author must include:
+```yaml
+roles:
+  executor: agent
+  approver: human
+```
+Without this, two-party enforcement is inactive — the executor can self-approve
+gates, defeating the human-in-the-loop guarantee. This is not optional.
+
+**Set `reversibility:` on every task. Explicitly.** Do not leave it unset —
+missing means no enforcement. Use `no` for decisions, schema changes, data
+deletion, irreversible actions. Use `yes` for standard build work. Use
+`conditional` only when you genuinely cannot determine reversibility at
+planning time (it blocks like `no` and signals a design gap).
+
+**Speed is not the bottleneck. Knowing what to build is.** The plan exists
+to make the agent think BEFORE building. A task that takes 30 seconds to
+execute but was wrong costs more than a gate that takes 5 minutes of human
+review. Do not optimize for speed of generation — optimize for correctness
+per task.
+
+**Feedback at gates is for NEW information only.** When a human approves with
+feedback, that feedback gives context for the NEXT phase. Do not repeat what's
+already documented upstream. Gates are checkpoints, not summaries.
+
 ---
 
 ## How you author a plan

@@ -41,6 +41,8 @@ win_condition: >
 3. **One task at a time.** Do not look ahead. Do not pre-optimize for future tasks.
 4. **Halt only on genuine blockers.** Uncertainty is not a blocker. Missing information that makes the task impossible is a blocker.
 5. **No drift.** If you find yourself doing something not in the instructions, stop.
+6. **You CANNOT approve gates or doors.** When blocked at a gate or door, present it to the human and stop. The human runs the approve command. Do not attempt to run `approve-gate` or `approve-door` yourself — the binary will reject you.
+7. **"Done" ≠ "approved."** Completing a task is your job. Approving the quality of the completed work is NOT your job. Those are structurally different acts performed by different parties.
 
 ## When to halt
 

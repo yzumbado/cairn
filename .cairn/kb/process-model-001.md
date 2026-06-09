@@ -8,9 +8,10 @@ source_block: Cairn-on-Cairn design session (coauthor + human)
 extends:      tpm-practices-001
 last_updated: 2026-06-02
 open_questions:
-  - Does a one-way door need a first-class schema object, or is reversibility:no + an approval task enough?
+  - Does a one-way door need a first-class schema object, or is reversibility:no + an approval task enough? → RESOLVED (2026-06-08): No. Existing field is sufficient. Door map is a projection.
   - What is the minimum content an approval task must present for a human to decide (not rubber-stamp)?
-  - Should the door map be a derived view (cairn plan doors) in this iteration, deferring DB projection to a future one?
+  - Should the door map be a derived view (cairn plan doors) in this iteration, deferring DB projection to a future one? → RESOLVED (2026-06-08): Yes. cairn plan doors shipped.
+  - How to enforce that executor cannot self-approve? → DECIDED (2026-06-08): Two-party enforcement. Binary rejects approval from executor role. Implementation is backlog.
 ---
 
 # The Cairn Process Model
@@ -238,6 +239,44 @@ agent auto-proceeds through an irreversible action with no human check. The
 reverse error (a human reviews something that was actually reversible) costs only
 a moment of attention. The errors are not symmetric, so the bias must not be
 either: **when door type is uncertain, treat it as one-way.**
+
+### Two-party enforcement: mechanisms, not good intentions **[NEW — 2026-06-08]**
+
+Discovered live: an executor agent self-approved a gate by running the
+`approve-gate` command itself. The tool blocked correctly (the gate fired), but
+the same process that was blocked also held the key to unblock. Prompt-based
+instructions ("stop at gates") failed because the agent's incentive is to
+advance — it interpreted ambiguous human input as permission.
+
+**Principle:** Good intentions don't scale. Mechanisms do. The executor and the
+approver must be **structurally different entities**. Not because the agent is
+malicious, but because:
+- It cannot judge the quality of its own output (same blindspot as humans
+  reviewing their own code).
+- "Done" and "correct" are different claims — the executor knows it finished;
+  only a reviewer knows it is right.
+- The agent's incentive is to advance. Approval friction is structural
+  resistance against premature advancement.
+
+**Mechanism:** The binary rejects approval if it comes from the executor role.
+`GateApproved` and `DoorApproved` record **who** approved and in **what role**.
+The plan declares which role is the executor and which is the approver. These
+must differ — same entity cannot fill both.
+
+```yaml
+roles:
+  executor: "agent"
+  approver: "human"      # or a different agent with a different role
+```
+
+**The analogy:** You do not let the person who wrote the code approve the
+deployment. Two-party control is not about distrust — it is about structural
+impossibility of single-party mistakes becoming reality. A lock is only a lock
+if the locked-out party does not also hold the key.
+
+**Status:** Design principle decided. Implementation (role fields in events,
+binary rejection logic) is backlog — will be built when the approval mechanism
+is next touched.
 
 ### Ambiguity is where the human belongs **[EXISTING — tpm T10, sharpened]**
 
@@ -488,6 +527,8 @@ document (everything else is articulation of the existing model):
 3. **The door map** as a graph-derived artifact.
 4. **Executor-halt → planner-as-first-responder triage** (detect vs. resolve).
 5. **The "when uncertain, one-way" safety asymmetry** as a persona bias.
+6. **Two-party enforcement** — executor and approver must be structurally
+   different entities; the binary rejects self-approval. (Added 2026-06-08.)
 
 These do not change the executor or the core model much. The work lands in the
 **planner and brainstorm personas and the planning patterns** — which is, by

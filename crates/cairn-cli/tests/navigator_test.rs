@@ -1418,3 +1418,210 @@ goals:
         .assert()
         .success();
 }
+
+#[test]
+fn stale_first_check_reports_all_new() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: stale-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Staleness works"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Task"
+        instructions: "Do"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+
+    // Create KB files
+    let kb_dir = dir.path().join("..").join("..").join(".cairn").join("kb");
+    // For the test, KB is relative to plan_dir/../.. — simulate by creating in a structure
+    // Actually, the hash utility uses plan_dir/../.. as root. Let's set up accordingly.
+    let root = TempDir::new().unwrap();
+    let plan_dir = root.path().join("plans").join("test");
+    fs::create_dir_all(plan_dir.join(".cairn")).unwrap();
+    fs::create_dir_all(root.path().join(".cairn").join("kb")).unwrap();
+    fs::write(root.path().join(".cairn").join("kb").join("doc1.md"), "content one").unwrap();
+    fs::write(root.path().join(".cairn").join("kb").join("doc2.md"), "content two").unwrap();
+    fs::write(plan_dir.join("plan.yaml"), plan).unwrap();
+
+    let _ = kb_dir; // suppress unused
+
+    // First stale check — all new
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "stale", plan_dir.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("First check"))
+        .stdout(predicate::str::contains("doc1.md"))
+        .stdout(predicate::str::contains("doc2.md"));
+}
+
+#[test]
+fn stale_no_changes_reports_unchanged() {
+    let root = TempDir::new().unwrap();
+    let plan_dir = root.path().join("plans").join("test");
+    fs::create_dir_all(plan_dir.join(".cairn")).unwrap();
+    fs::create_dir_all(root.path().join(".cairn").join("kb")).unwrap();
+    fs::write(root.path().join(".cairn").join("kb").join("doc.md"), "stable content").unwrap();
+
+    let plan = r#"plan_id: stale-unchanged
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "test"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Task"
+        instructions: "Do"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(plan_dir.join("plan.yaml"), plan).unwrap();
+
+    // First check
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "stale", plan_dir.to_str().unwrap()])
+        .assert().success();
+
+    // Second check — no changes
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "stale", plan_dir.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("unchanged"));
+}
+
+#[test]
+fn stale_detects_modified_file() {
+    let root = TempDir::new().unwrap();
+    let plan_dir = root.path().join("plans").join("test");
+    fs::create_dir_all(plan_dir.join(".cairn")).unwrap();
+    fs::create_dir_all(root.path().join(".cairn").join("kb")).unwrap();
+    fs::write(root.path().join(".cairn").join("kb").join("doc.md"), "original").unwrap();
+
+    let plan = r#"plan_id: stale-change
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "test"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Task"
+        instructions: "Do"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(plan_dir.join("plan.yaml"), plan).unwrap();
+
+    // First check
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "stale", plan_dir.to_str().unwrap()])
+        .assert().success();
+
+    // Modify the file
+    fs::write(root.path().join(".cairn").join("kb").join("doc.md"), "modified content").unwrap();
+
+    // Second check — should detect change
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "stale", plan_dir.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Changed"))
+        .stdout(predicate::str::contains("doc.md"));
+}
+
+#[test]
+fn stale_detects_removed_file() {
+    let root = TempDir::new().unwrap();
+    let plan_dir = root.path().join("plans").join("test");
+    fs::create_dir_all(plan_dir.join(".cairn")).unwrap();
+    fs::create_dir_all(root.path().join(".cairn").join("kb")).unwrap();
+    fs::write(root.path().join(".cairn").join("kb").join("doc.md"), "content").unwrap();
+
+    let plan = r#"plan_id: stale-remove
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "test"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Task"
+        instructions: "Do"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(plan_dir.join("plan.yaml"), plan).unwrap();
+
+    // First check
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "stale", plan_dir.to_str().unwrap()])
+        .assert().success();
+
+    // Remove the file
+    fs::remove_file(root.path().join(".cairn").join("kb").join("doc.md")).unwrap();
+
+    // Second check — should detect removal
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "stale", plan_dir.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Removed"))
+        .stdout(predicate::str::contains("doc.md"));
+}

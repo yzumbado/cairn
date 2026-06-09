@@ -11,6 +11,12 @@ pub enum VerificationResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FileHash {
+    pub path: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case", tag = "type")]
 pub enum EventPayload {
     PlanInitialized {
@@ -80,6 +86,9 @@ pub enum EventPayload {
         chose: String,
         because: String,
     },
+    StaleCheck {
+        hashes: Vec<FileHash>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -103,4 +112,34 @@ impl Event {
         let digest = Sha256::digest(json.as_bytes());
         format!("{:x}", digest)
     }
+}
+
+/// Hash all .cairn/kb/*.md files relative to a given root directory.
+/// Returns a sorted Vec<FileHash> for deterministic comparison.
+pub fn hash_kb_files(root: &std::path::Path) -> Vec<FileHash> {
+    let kb_dir = root.join(".cairn").join("kb");
+    let mut results = Vec::new();
+
+    if let Ok(entries) = std::fs::read_dir(&kb_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().map(|e| e == "md").unwrap_or(false) {
+                if let Ok(content) = std::fs::read(&path) {
+                    let hash = Sha256::digest(&content);
+                    let relative = path
+                        .strip_prefix(root)
+                        .unwrap_or(&path)
+                        .to_string_lossy()
+                        .to_string();
+                    results.push(FileHash {
+                        path: relative,
+                        sha256: format!("{:x}", hash),
+                    });
+                }
+            }
+        }
+    }
+
+    results.sort_by(|a, b| a.path.cmp(&b.path));
+    results
 }

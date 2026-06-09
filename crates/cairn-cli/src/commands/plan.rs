@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 
 use cairn_core::event_log::EventLog;
-use cairn_core::events::{Event, EventPayload, VerificationResult};
+use cairn_core::events::{Event, EventPayload, FileHash, VerificationResult, hash_kb_files};
 use cairn_core::graph::PlanGraph;
 use cairn_core::plan::{Gate, Goal, Plan, Task, Verification};
 
@@ -62,6 +62,11 @@ pub enum PlanCommands {
         /// Path to the plan directory
         plan_dir: PathBuf,
     },
+    /// Check for stale KB files (changed since last check)
+    Stale {
+        /// Path to the plan directory
+        plan_dir: PathBuf,
+    },
 }
 
 impl PlanCommands {
@@ -75,6 +80,7 @@ impl PlanCommands {
             Self::ApproveGate { plan_dir, gate_id, feedback } => run_approve_gate(&plan_dir, &gate_id, feedback.as_deref()),
             Self::ApproveDoor { plan_dir, task_id, feedback } => run_approve_door(&plan_dir, &task_id, feedback.as_deref()),
             Self::Doors { plan_dir } => run_doors(&plan_dir),
+            Self::Stale { plan_dir } => run_stale(&plan_dir),
         }
     }
 }
@@ -656,6 +662,88 @@ fn run_approve_gate(plan_dir: &Path, gate_id: &str, feedback: Option<&str>) -> R
         "No gate is currently blocking progress. Gate {} cannot be approved now.",
         gate_id
     );
+}
+
+fn run_stale(plan_dir: &Path) -> Result<()> {
+    let mut log = open_event_log(plan_dir)?;
+    let events = log.replay()?;
+
+    // Determine repo root (plan_dir is typically plans/X/, root is ../..)
+    let repo_root = plan_dir.join("../..").canonicalize().unwrap_or_else(|_| plan_dir.to_path_buf());
+    let current_hashes = hash_kb_files(&repo_root);
+
+    // Find last StaleCheck
+    let last_check: Option<&Vec<FileHash>> = events.iter().rev().find_map(|e| {
+        if let EventPayload::StaleCheck { hashes } = &e.payload {
+            Some(hashes)
+        } else {
+            None
+        }
+    });
+
+    let (changed, new, removed, unchanged) = match last_check {
+        None => {
+            // First check — all are new
+            println!("═══ STALENESS CHECK ═══");
+            println!();
+            println!("First check — recording {} KB files.", current_hashes.len());
+            for fh in &current_hashes {
+                println!("  New:      {}", fh.path);
+            }
+            (vec![], current_hashes.clone(), vec![], 0usize)
+        }
+        Some(prev_hashes) => {
+            let prev_map: std::collections::HashMap<&str, &str> =
+                prev_hashes.iter().map(|fh| (fh.path.as_str(), fh.sha256.as_str())).collect();
+            let curr_map: std::collections::HashMap<&str, &str> =
+                current_hashes.iter().map(|fh| (fh.path.as_str(), fh.sha256.as_str())).collect();
+
+            let mut changed = Vec::new();
+            let mut new = Vec::new();
+            let mut unchanged = 0usize;
+
+            for fh in &current_hashes {
+                match prev_map.get(fh.path.as_str()) {
+                    Some(&prev_hash) if prev_hash != fh.sha256 => changed.push(fh.path.clone()),
+                    Some(_) => unchanged += 1,
+                    None => new.push(fh.path.clone()),
+                }
+            }
+
+            let removed: Vec<String> = prev_hashes
+                .iter()
+                .filter(|fh| !curr_map.contains_key(fh.path.as_str()))
+                .map(|fh| fh.path.clone())
+                .collect();
+
+            println!("═══ STALENESS CHECK ═══");
+            println!();
+            for p in &changed {
+                println!("  Changed:  {}", p);
+            }
+            for p in &new {
+                println!("  New:      {}", p);
+            }
+            for p in &removed {
+                println!("  Removed:  {}", p);
+            }
+            if changed.is_empty() && new.is_empty() && removed.is_empty() {
+                println!("  All {} files unchanged.", unchanged);
+            } else {
+                println!("  Unchanged: {} files", unchanged);
+            }
+
+            (changed, new.iter().map(|s| FileHash { path: s.clone(), sha256: String::new() }).collect(), removed, unchanged)
+        }
+    };
+    let _ = (changed, new, removed, unchanged);
+
+    // Emit StaleCheck with current hashes
+    log.append(EventPayload::StaleCheck {
+        hashes: current_hashes,
+    })?;
+
+    Ok(())
 }
 
 fn run_doors(plan_dir: &Path) -> Result<()> {

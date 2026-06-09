@@ -169,3 +169,47 @@ goals:
           - "StaleCheck events are in the log (replayable)"
           - "All tests + clippy green"
           - "HUMAN (cairn-maintainer): this kills manual remembering without overbuilding"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G3 — Wire staleness check into plan current
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G3
+    title: "Wire stale check into plan current as automatic warning"
+    status: ready_for_execution
+    purpose: >
+      The tool should notice staleness without being asked. When an agent runs
+      `cairn plan current`, if KB files have changed since the last StaleCheck,
+      print a warning before presenting the task. This makes staleness visible
+      at the moment it matters — not as a separate step the human must remember.
+    verifiable_outcome: >
+      `cairn plan current` prints a staleness warning when KB files changed
+      since the last StaleCheck. Does NOT block — just warns.
+    tasks:
+      - task_id: T-3.1
+        block_type: build
+        title: "Add staleness warning to run_current"
+        reversibility: yes
+        instructions: |
+          In run_current(), after loading the plan and event log but before
+          presenting the task:
+          1. Find the last StaleCheck event in the log (if any)
+          2. Hash current .cairn/kb/*.md files (reuse the hash utility from G2)
+          3. Compare to the snapshot in the last StaleCheck
+          4. If any files changed, print:
+            ⚠ N KB files changed since last check — run cairn plan stale for details.
+          5. Do NOT block, do NOT emit events — just warn.
+          If no prior StaleCheck exists, skip silently (first run).
+        verification:
+          type: command
+          command: "cd ../.. && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G3
+        title: "Staleness is automatic"
+        checklist:
+          - "plan current warns when KB files changed — proven by test"
+          - "Warning does NOT block execution"
+          - "No warning when nothing changed or no prior check exists"
+          - "All tests + clippy green"
+          - "HUMAN (cairn-maintainer): the tool notices without being asked"

@@ -561,7 +561,7 @@ goals:
     let has_gate_approved = events.iter().any(|e| {
         matches!(
             &e.payload,
-            cairn_core::events::EventPayload::GateApproved { gate_id }
+            cairn_core::events::EventPayload::GateApproved { gate_id, .. }
             if gate_id == "GATE-G1"
         )
     });
@@ -940,7 +940,7 @@ goals:
     let has_door_approved = events.iter().any(|e| {
         matches!(
             &e.payload,
-            cairn_core::events::EventPayload::DoorApproved { task_id }
+            cairn_core::events::EventPayload::DoorApproved { task_id, .. }
             if task_id == "T-1"
         )
     });
@@ -1216,4 +1216,205 @@ goals:
         .assert()
         .success()
         .stdout(predicate::str::contains("Plan complete."));
+}
+
+#[test]
+fn approve_gate_without_feedback_stores_none() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: feedback-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Feedback is optional"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Task"
+        instructions: "Do"
+        reversibility: "yes"
+        verification:
+          type: file_exists
+          path: out.txt
+    gates:
+      - gate_id: GATE-G1
+        title: "Review"
+        checklist:
+          - "Check"
+  - goal_id: G2
+    title: "Goal 2"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-2
+        block_type: build
+        title: "Task 2"
+        instructions: "Do"
+        reversibility: "yes"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("out.txt"), "done").unwrap();
+
+    // Complete T-1, hit gate, approve WITHOUT feedback
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert().success();
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert().success();
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert().success().stdout(predicate::str::contains("GATE BLOCKED"));
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "approve-gate", dir.path().to_str().unwrap(), "GATE-G1"])
+        .assert().success();
+
+    // Verify event log has no feedback field (skip_serializing_if)
+    let log_path = dir.path().join(".cairn").join("events.log");
+    let content = fs::read_to_string(&log_path).unwrap();
+    // The gate_approved line should NOT contain "feedback"
+    let gate_line = content.lines().find(|l| l.contains("gate_approved")).unwrap();
+    assert!(!gate_line.contains("feedback"), "feedback should be omitted when None");
+}
+
+#[test]
+fn approve_gate_with_feedback_stores_message() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: feedback-msg-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Feedback stored"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Task"
+        instructions: "Do"
+        reversibility: "yes"
+        verification:
+          type: file_exists
+          path: out.txt
+    gates:
+      - gate_id: GATE-G1
+        title: "Review"
+        checklist:
+          - "Check"
+  - goal_id: G2
+    title: "Goal 2"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-2
+        block_type: build
+        title: "Task 2"
+        instructions: "Do"
+        reversibility: "yes"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+    fs::write(dir.path().join("out.txt"), "done").unwrap();
+
+    // Complete T-1, hit gate, approve WITH feedback
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert().success();
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "complete", dir.path().to_str().unwrap()])
+        .assert().success();
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert().success();
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "approve-gate", dir.path().to_str().unwrap(), "GATE-G1", "--feedback", "Looks good, proceed"])
+        .assert().success();
+
+    // Verify feedback in event log
+    let log_path = dir.path().join(".cairn").join("events.log");
+    let content = fs::read_to_string(&log_path).unwrap();
+    let gate_line = content.lines().find(|l| l.contains("gate_approved")).unwrap();
+    assert!(gate_line.contains("Looks good, proceed"), "feedback should be in event");
+
+    // plan current should show the feedback
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert().success()
+        .stdout(predicate::str::contains("Looks good, proceed"))
+        .stdout(predicate::str::contains("T-2"));
+}
+
+#[test]
+fn old_events_without_feedback_still_deserialize() {
+    let dir = TempDir::new().unwrap();
+
+    let plan = r#"plan_id: compat-test
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: test
+authored_date: "2026-01-01"
+license: Apache-2.0
+hypothesis: "Backward compat"
+goals:
+  - goal_id: G1
+    title: "Goal"
+    status: ready_for_execution
+    purpose: "Test"
+    verifiable_outcome: "Done"
+    tasks:
+      - task_id: T-1
+        block_type: build
+        title: "Task"
+        instructions: "Do"
+        verification:
+          type: command
+          command: "echo ok"
+          expected_exit: 0
+    gates: []
+"#;
+    fs::write(dir.path().join("plan.yaml"), plan).unwrap();
+
+    // Write an old-format event log (gate_approved without feedback field)
+    let events_dir = dir.path().join(".cairn");
+    fs::create_dir_all(&events_dir).unwrap();
+    let old_log = r#"{"event_id":"aaa","timestamp":"2026-01-01T00:00:00Z","prev_event_hash":null,"payload":{"type":"plan_initialized","plan_id":"compat-test"}}
+{"event_id":"bbb","timestamp":"2026-01-01T00:01:00Z","prev_event_hash":"abc","payload":{"type":"gate_approved","gate_id":"GATE-OLD"}}
+{"event_id":"ccc","timestamp":"2026-01-01T00:02:00Z","prev_event_hash":"def","payload":{"type":"door_approved","task_id":"T-OLD"}}
+"#;
+    fs::write(events_dir.join("events.log"), old_log).unwrap();
+
+    // Should be able to run plan current without crashing
+    Command::cargo_bin("cairn").unwrap()
+        .args(["plan", "current", dir.path().to_str().unwrap()])
+        .assert()
+        .success();
 }

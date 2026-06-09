@@ -31,12 +31,16 @@ pub enum EventPayload {
     },
     GateApproved {
         gate_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feedback: Option<String>,
     },
     DoorBlocked {
         task_id: String,
     },
     DoorApproved {
         task_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feedback: Option<String>,
     },
     BlockEntered {
         block_id: String,

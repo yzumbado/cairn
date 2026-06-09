@@ -43,6 +43,9 @@ pub enum PlanCommands {
         plan_dir: PathBuf,
         /// The gate_id to approve
         gate_id: String,
+        /// Optional feedback message to record with the approval
+        #[arg(long)]
+        feedback: Option<String>,
     },
     /// Approve a one-way door (task-level) that is currently blocking progress
     ApproveDoor {
@@ -50,6 +53,9 @@ pub enum PlanCommands {
         plan_dir: PathBuf,
         /// The task_id of the irreversible task to approve
         task_id: String,
+        /// Optional feedback message to record with the approval
+        #[arg(long)]
+        feedback: Option<String>,
     },
     /// Show the door map — all one-way and conditional doors with their status
     Doors {
@@ -66,8 +72,8 @@ impl PlanCommands {
             Self::Complete { plan_dir } => run_complete(&plan_dir),
             Self::Metrics { plan_dir } => run_metrics(&plan_dir),
             Self::Compare { path_a, path_b } => run_compare(&path_a, &path_b),
-            Self::ApproveGate { plan_dir, gate_id } => run_approve_gate(&plan_dir, &gate_id),
-            Self::ApproveDoor { plan_dir, task_id } => run_approve_door(&plan_dir, &task_id),
+            Self::ApproveGate { plan_dir, gate_id, feedback } => run_approve_gate(&plan_dir, &gate_id, feedback.as_deref()),
+            Self::ApproveDoor { plan_dir, task_id, feedback } => run_approve_door(&plan_dir, &task_id, feedback.as_deref()),
             Self::Doors { plan_dir } => run_doors(&plan_dir),
         }
     }
@@ -244,6 +250,23 @@ fn run_current(plan_dir: &Path) -> Result<()> {
                 }
                 None => "No automated verification (manual check).".to_string(),
             };
+
+            // Show previous gate/door feedback if present
+            let last_feedback: Option<(&str, &str)> = events.iter().rev().find_map(|e| {
+                match &e.payload {
+                    EventPayload::GateApproved { gate_id, feedback: Some(fb) } => {
+                        Some((gate_id.as_str(), fb.as_str()))
+                    }
+                    EventPayload::DoorApproved { task_id: tid, feedback: Some(fb) } => {
+                        Some((tid.as_str(), fb.as_str()))
+                    }
+                    _ => None,
+                }
+            });
+            if let Some((id, fb)) = last_feedback {
+                println!("Previous gate/door feedback ({}): {}", id, fb);
+                println!();
+            }
 
             // Output the full observation
             println!("═══ LEVEL: {} ═══", task.task_id);
@@ -507,7 +530,7 @@ fn find_blocking_door<'a>(plan: &'a Plan, current_task_id: &str, events: &[Event
         return None;
     }
     let approved = events.iter().any(|e| {
-        matches!(&e.payload, EventPayload::DoorApproved { task_id } if task_id == &prev_task.task_id)
+        matches!(&e.payload, EventPayload::DoorApproved { task_id, .. } if task_id == &prev_task.task_id)
     });
     if approved {
         None
@@ -529,7 +552,7 @@ fn find_blocking_gate<'a>(plan: &'a Plan, current_task_id: &str, events: &[Event
                 let approved_gates: std::collections::HashSet<&str> = events
                     .iter()
                     .filter_map(|e| {
-                        if let EventPayload::GateApproved { gate_id } = &e.payload {
+                        if let EventPayload::GateApproved { gate_id, .. } = &e.payload {
                             Some(gate_id.as_str())
                         } else {
                             None
@@ -553,7 +576,7 @@ fn find_any_unapproved_gate<'a>(plan: &'a Plan, events: &[Event]) -> Option<&'a 
     let approved_gates: std::collections::HashSet<&str> = events
         .iter()
         .filter_map(|e| {
-            if let EventPayload::GateApproved { gate_id } = &e.payload {
+            if let EventPayload::GateApproved { gate_id, .. } = &e.payload {
                 Some(gate_id.as_str())
             } else {
                 None
@@ -584,7 +607,7 @@ fn find_any_unapproved_gate<'a>(plan: &'a Plan, events: &[Event]) -> Option<&'a 
     None
 }
 
-fn run_approve_gate(plan_dir: &Path, gate_id: &str) -> Result<()> {
+fn run_approve_gate(plan_dir: &Path, gate_id: &str, feedback: Option<&str>) -> Result<()> {
     let plan = load_plan(plan_dir)?;
     let mut log = open_event_log(plan_dir)?;
     let events = log.replay()?;
@@ -597,6 +620,7 @@ fn run_approve_gate(plan_dir: &Path, gate_id: &str) -> Result<()> {
             if gate.gate_id == gate_id {
                 log.append(EventPayload::GateApproved {
                     gate_id: gate_id.to_string(),
+                    feedback: feedback.map(|s| s.to_string()),
                 })?;
                 println!("Gate {} approved.", gate_id);
                 return Ok(());
@@ -615,6 +639,7 @@ fn run_approve_gate(plan_dir: &Path, gate_id: &str) -> Result<()> {
         if gate.gate_id == gate_id {
             log.append(EventPayload::GateApproved {
                 gate_id: gate_id.to_string(),
+                feedback: feedback.map(|s| s.to_string()),
             })?;
             println!("Gate {} approved.", gate_id);
             return Ok(());
@@ -671,7 +696,7 @@ fn run_doors(plan_dir: &Path) -> Result<()> {
         };
 
         let approved = events.iter().any(|e| {
-            matches!(&e.payload, EventPayload::DoorApproved { task_id } if task_id == &task.task_id)
+            matches!(&e.payload, EventPayload::DoorApproved { task_id, .. } if task_id == &task.task_id)
         });
 
         let status = if approved {
@@ -689,7 +714,7 @@ fn run_doors(plan_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn run_approve_door(plan_dir: &Path, task_id: &str) -> Result<()> {
+fn run_approve_door(plan_dir: &Path, task_id: &str, feedback: Option<&str>) -> Result<()> {
     let plan = load_plan(plan_dir)?;
     let mut log = open_event_log(plan_dir)?;
     let events = log.replay()?;
@@ -728,7 +753,7 @@ fn run_approve_door(plan_dir: &Path, task_id: &str) -> Result<()> {
 
     // Verify not already approved
     let already_approved = events.iter().any(|e| {
-        matches!(&e.payload, EventPayload::DoorApproved { task_id: tid } if tid == task_id)
+        matches!(&e.payload, EventPayload::DoorApproved { task_id: tid, .. } if tid == task_id)
     });
     if already_approved {
         anyhow::bail!("Door for task {} is already approved", task_id);
@@ -736,6 +761,7 @@ fn run_approve_door(plan_dir: &Path, task_id: &str) -> Result<()> {
 
     log.append(EventPayload::DoorApproved {
         task_id: task_id.to_string(),
+        feedback: feedback.map(|s| s.to_string()),
     })?;
     println!("Door approved for {}.", task_id);
     Ok(())

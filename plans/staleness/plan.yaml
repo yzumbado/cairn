@@ -1,0 +1,171 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Cairn — Build 3: Staleness Flagging
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# DESIGN SOURCE: GENESIS-PLAN.md Goal 7, process-model-001.md §6.
+#
+# SCOPE: This is the v0 slice — detect when files referenced by a plan have
+#   changed since last verification, and flag them for human review. This does
+#   NOT include: severity matrices, transitive propagation, Free Mode, or
+#   auto-resolution. Those are backlog. The v0 question is simple: "what
+#   changed since I last looked?"
+#
+# UNKNOWNS (named as spikes):
+#   - SPIKE-1: What gets hashed? Plan tasks reference files via verification
+#     commands, but there's no explicit dependency declaration. Do we hash
+#     verification targets? KB entries? All files in .cairn/?
+#   - SPIKE-2: Where do we store the "last known" hashes? In the event log
+#     (StaleCheck event with hashes at time of check)? In a separate manifest?
+#   - SPIKE-3: What granularity? Per-file? Per-KB-entry? Per-plan?
+#
+# DEPENDS ON: Build 1 (gate enforcement) and Build 2 (door enforcement).
+#
+# PATHS: verification commands run with cwd = this plan's directory.
+#   `cd ../..` reaches the repo root.
+#
+# PERSONA FOR GATES: human gates entered under cairn-maintainer.
+# ─────────────────────────────────────────────────────────────────────────────
+
+plan_id: staleness
+plan_version: "0.1.0"
+status: ready_for_execution
+target_agent: any
+authored_by: "Yoel + coauthor (planner)"
+authored_date: "2026-06-09"
+license: Apache-2.0
+
+hypothesis: >
+  Hash-based change detection on knowledge-base entries tells the human "these
+  docs may be stale — review them," eliminating the manual remembering that
+  Cairn exists to remove.
+
+goals:
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G1 — Spike: resolve the three unknowns
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G1
+    title: "Spike — resolve staleness design unknowns"
+    status: ready_for_execution
+    purpose: >
+      The three unknowns (what to hash, where to store hashes, what granularity)
+      must be resolved before building. This is a time-boxed investigation, not
+      open-ended research.
+    verifiable_outcome: >
+      A decision record in .cairn/kb/ documents the three choices with rationale.
+    tasks:
+      - task_id: T-1.1
+        block_type: research
+        title: "Investigate and decide staleness scope"
+        reversibility: "no"
+        instructions: |
+          Resolve the three spikes. Recommended lean (defend or reject):
+
+          SPIKE-1 (what to hash): Hash all files in .cairn/kb/*.md. These are
+          the knowledge-base entries that plans and personas reference. They are
+          the minimum set whose staleness matters — if a KB entry changed, any
+          plan referencing it may be operating on outdated assumptions.
+
+          SPIKE-2 (where to store): Store a snapshot manifest as a new event
+          type: StaleCheck { timestamp, hashes: HashMap<path, sha256> }. This
+          keeps it in the event log (single source of truth) and makes it
+          replayable. Each `cairn plan stale` run compares current hashes to
+          the last StaleCheck in the log.
+
+          SPIKE-3 (granularity): Per-file in .cairn/kb/. Simple, deterministic,
+          no dependency graph needed for v0. Future builds can add transitive
+          propagation.
+
+          Write the decision to .cairn/kb/staleness-design-001.md. Record what
+          was considered and why the lean won (or why you rejected it).
+        verification:
+          type: command
+          command: "cd ../.. && test -f .cairn/kb/staleness-design-001.md && grep -qi 'hash' .cairn/kb/staleness-design-001.md"
+          expected_exit: 0
+    gates:
+      - gate_id: GATE-G1
+        title: "Staleness design decided"
+        checklist:
+          - "All three spikes resolved with rationale"
+          - "Decision is simple enough for v0 (no severity matrix, no propagation)"
+          - "HUMAN (cairn-maintainer): scope is right — kills manual remembering without gold-plating"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # G2 — Build: cairn plan stale
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - goal_id: G2
+    title: "Implement cairn plan stale"
+    status: ready_for_execution
+    purpose: >
+      The core command: compare current file hashes to the last recorded
+      snapshot and report what changed. This is the "tell me what went stale"
+      capability.
+    verifiable_outcome: >
+      `cairn plan stale <plan_dir>` reports changed KB files since the last
+      check. First run with no prior snapshot reports all files as "new."
+    tasks:
+      - task_id: T-2.1
+        block_type: build
+        title: "Add StaleCheck event type and hash utility"
+        reversibility: yes
+        instructions: |
+          In cairn-core/src/events.rs, add:
+            StaleCheck { hashes: Vec<FileHash> }
+          where FileHash is { path: String, sha256: String }.
+
+          Add a utility function in cairn-core that hashes a directory of files
+          (walking .cairn/kb/*.md) and returns Vec<FileHash>.
+        verification:
+          type: command
+          command: "cd ../.. && cargo build --workspace"
+          expected_exit: 0
+
+      - task_id: T-2.2
+        block_type: build
+        title: "Implement cairn plan stale subcommand"
+        reversibility: yes
+        instructions: |
+          Add Stale { plan_dir } to PlanCommands. Implementation:
+          1. Walk .cairn/kb/*.md relative to plan_dir's repo root (cd ../..)
+          2. Hash each file (SHA-256)
+          3. Find the last StaleCheck event in the log (if any)
+          4. Compare: new files, changed files, removed files
+          5. Emit a new StaleCheck event with current hashes
+          6. Print report:
+            ═══ STALENESS CHECK ═══
+            Changed:  .cairn/kb/process-model-001.md
+            New:      .cairn/kb/staleness-design-001.md
+            Removed:  (none)
+            Unchanged: 8 files
+          If no prior check exists, report all as "New (first check)."
+        verification:
+          type: command
+          command: "cd ../.. && cargo build --workspace"
+          expected_exit: 0
+
+      - task_id: T-2.3
+        block_type: verify
+        title: "Tests for staleness detection"
+        reversibility: yes
+        instructions: |
+          Add tests:
+          1. First stale check with no prior → all files reported as new
+          2. Second check with no changes → all unchanged
+          3. Modify a file between checks → reported as changed
+          4. Remove a file between checks → reported as removed
+          All existing tests pass.
+        verification:
+          type: command
+          command: "cd ../.. && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings"
+          expected_exit: 0
+
+    gates:
+      - gate_id: GATE-G2
+        title: "Staleness detection ships"
+        checklist:
+          - "cairn plan stale detects changes correctly — proven by test"
+          - "StaleCheck events are in the log (replayable)"
+          - "All tests + clippy green"
+          - "HUMAN (cairn-maintainer): this kills manual remembering without overbuilding"
